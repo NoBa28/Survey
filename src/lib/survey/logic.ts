@@ -1,0 +1,187 @@
+// Logic shared by browser and server: pages and validation.
+import type { Answers, AnswerValue, Question, QuestionOf, QuestionType } from './schema';
+
+export const OTHER = '__other__';
+export const otherKey = (questionId: string) => questionId + OTHER;
+
+export const TYPES: Record<QuestionType, { label: string; icon: string }> = {
+	text: { label: 'Kurzantwort', icon: 'Aa' },
+	paragraph: { label: 'Langer Text', icon: '¶' },
+	choice: { label: 'Einfachauswahl', icon: '◉' },
+	checkbox: { label: 'Mehrfachauswahl', icon: '☑' },
+	dropdown: { label: 'Dropdown', icon: '▾' },
+	rating: { label: 'Bewertung (Sterne)', icon: '★' },
+	scale: { label: 'Skala', icon: '⇔' },
+	ranking: { label: 'Rangfolge', icon: '↕' },
+	matrix: { label: 'Matrix / Likert', icon: '▦' },
+	number: { label: 'Zahl', icon: '#' },
+	email: { label: 'E-Mail', icon: '@' },
+	date: { label: 'Datum', icon: '📅' },
+	statement: { label: 'Text / Hinweis', icon: 'ℹ' },
+	section: { label: 'Neue Seite', icon: '§' }
+};
+
+export type InputQuestion = Exclude<Question, { type: 'statement' | 'section' }>;
+
+export const isInput = (q: Question): q is InputQuestion =>
+	q.type !== 'statement' && q.type !== 'section';
+
+export interface Page {
+	id: string;
+	title: string;
+	description: string;
+	items: Question[];
+}
+
+/** Splits the question list into pages at each section. */
+export function buildPages(questions: Question[]): Page[] {
+	const pages: Page[] = [{ id: '__start', title: '', description: '', items: [] }];
+	for (const q of questions) {
+		if (q.type === 'section') {
+			pages.push({ id: q.id, title: q.title, description: q.description ?? '', items: [] });
+		} else {
+			pages[pages.length - 1].items.push(q);
+		}
+	}
+	if (pages.length > 1 && pages[0].items.length === 0) pages.shift();
+	return pages;
+}
+
+export function isEmpty(v: AnswerValue | undefined | null): boolean {
+	if (v === undefined || v === null || v === '') return true;
+	if (Array.isArray(v)) return v.length === 0;
+	if (typeof v === 'object') return Object.keys(v).length === 0;
+	return false;
+}
+
+export function scaleRange(q: QuestionOf<'scale'>): [number, number] {
+	const min = q.min ?? 1;
+	const max = q.max ?? (min === 0 ? 10 : 5);
+	return [min, Math.max(max, min + 1)];
+}
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const ids = (items: { id: string }[]) => new Set(items.map((o) => o.id));
+const isStrArray = (v: unknown): v is string[] =>
+	Array.isArray(v) && v.every((x) => typeof x === 'string');
+
+/** Returns an error message, or null if the answer is valid. */
+export function validateAnswer(
+	q: InputQuestion,
+	v: AnswerValue | undefined,
+	answers: Answers = {}
+): string | null {
+	if (isEmpty(v)) return q.required ? 'Diese Frage ist erforderlich.' : null;
+
+	const checkOther = (allowOther?: boolean) => {
+		const t = answers[otherKey(q.id)];
+		if (!allowOther) return 'Ungültige Auswahl.';
+		if (typeof t !== 'string' || !t.trim()) return 'Bitte «Sonstiges» ausfüllen.';
+		if (t.length > 1000) return 'Text zu lang.';
+		return null;
+	};
+
+	switch (q.type) {
+		case 'text':
+		case 'paragraph': {
+			if (typeof v !== 'string') return 'Ungültige Antwort.';
+			const max = q.maxLength ?? (q.type === 'text' ? 500 : 10_000);
+			if (v.length > max) return `Maximal ${max} Zeichen.`;
+			if (q.required && !v.trim()) return 'Diese Frage ist erforderlich.';
+			if (q.minLength && v.trim().length < q.minLength) return `Mindestens ${q.minLength} Zeichen.`;
+			return null;
+		}
+		case 'email':
+			return typeof v === 'string' && v.length <= 320 && EMAIL_RE.test(v.trim())
+				? null
+				: 'Bitte eine gültige E-Mail-Adresse eingeben.';
+		case 'number': {
+			if (typeof v !== 'number' || !Number.isFinite(v)) return 'Bitte eine Zahl eingeben.';
+			if (q.integer && !Number.isInteger(v)) return 'Bitte eine ganze Zahl eingeben.';
+			if (q.min != null && v < q.min) return `Mindestens ${q.min}.`;
+			if (q.max != null && v > q.max) return `Höchstens ${q.max}.`;
+			return null;
+		}
+		case 'date':
+			return typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !isNaN(Date.parse(v))
+				? null
+				: 'Bitte ein gültiges Datum eingeben.';
+		case 'choice':
+		case 'dropdown':
+			if (v === OTHER) return checkOther(q.allowOther);
+			return typeof v === 'string' && ids(q.options).has(v) ? null : 'Ungültige Auswahl.';
+		case 'checkbox': {
+			if (!isStrArray(v) || new Set(v).size !== v.length) return 'Ungültige Auswahl.';
+			const valid = ids(q.options);
+			if (v.some((x) => x !== OTHER && !valid.has(x))) return 'Ungültige Auswahl.';
+			if (v.includes(OTHER)) {
+				const e = checkOther(q.allowOther);
+				if (e) return e;
+			}
+			if (q.minSelect && v.length < q.minSelect)
+				return `Bitte mindestens ${q.minSelect} auswählen.`;
+			if (q.maxSelect && v.length > q.maxSelect) return `Bitte höchstens ${q.maxSelect} auswählen.`;
+			return null;
+		}
+		case 'rating': {
+			const max = q.max ?? 5;
+			return Number.isInteger(v) && (v as number) >= 1 && (v as number) <= max
+				? null
+				: 'Ungültige Bewertung.';
+		}
+		case 'scale': {
+			const [min, max] = scaleRange(q);
+			return Number.isInteger(v) && (v as number) >= min && (v as number) <= max
+				? null
+				: 'Ungültiger Wert.';
+		}
+		case 'ranking': {
+			const valid = ids(q.options);
+			if (!isStrArray(v) || v.length !== valid.size || new Set(v).size !== v.length)
+				return 'Bitte alle Einträge ordnen.';
+			return v.every((x) => valid.has(x)) ? null : 'Ungültige Rangfolge.';
+		}
+		case 'matrix': {
+			if (typeof v !== 'object' || Array.isArray(v)) return 'Ungültige Antwort.';
+			const rows = ids(q.rows);
+			const cols = ids(q.columns);
+			for (const [r, c] of Object.entries(v)) {
+				if (!rows.has(r) || !cols.has(c)) return 'Ungültige Antwort.';
+			}
+			if (q.required && Object.keys(v).length < rows.size) return 'Bitte jede Zeile beantworten.';
+			return null;
+		}
+	}
+}
+
+/**
+ * Checks a complete submission the way the server does.
+ * Unknown keys are dropped; only answers to real questions are stored.
+ */
+export function checkSubmission(
+	questions: Question[],
+	raw: Answers
+): { ok: true; answers: Answers } | { ok: false; questionId: string; error: string } {
+	const answers: Answers = {};
+	for (const q of questions) {
+		if (!isInput(q)) continue;
+		let v = raw[q.id];
+		if (typeof v === 'string' && q.type !== 'text' && q.type !== 'paragraph') v = v.trim();
+		const error = validateAnswer(q, v, raw);
+		if (error) return { ok: false, questionId: q.id, error: `${q.title || 'Frage'}: ${error}` };
+		if (v === undefined || isEmpty(v)) continue;
+		answers[q.id] = v;
+		if (v === OTHER || (Array.isArray(v) && v.includes(OTHER))) {
+			const text = raw[otherKey(q.id)];
+			answers[otherKey(q.id)] = typeof text === 'string' ? text.trim() : '';
+		}
+	}
+	return { ok: true, answers };
+}
+
+export function uid(len = 8): string {
+	const a = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+	const bytes = new Uint8Array(len);
+	crypto.getRandomValues(bytes);
+	return Array.from(bytes, (b) => a[b % a.length]).join('');
+}

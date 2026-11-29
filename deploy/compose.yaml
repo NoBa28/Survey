@@ -1,0 +1,51 @@
+# Docker Compose project: the survey platform behind a reverse proxy (e.g. SWAG).
+#
+# - No host port: only the proxy reaches the container, through the shared Docker network.
+#   (Published Docker ports bypass the host firewall.)
+# - All host-specific values live in two files NEXT TO this file, not in git:
+#     .env           paths, network name, domain        (template: env.example)
+#     umfragen.env   secrets and OWNER_EMAIL, chmod 600 (template: umfragen.env.example)
+#
+# Build and start:  docker compose build && docker compose up -d
+
+name: umfragen
+
+services:
+  umfragen:
+    # «localhost/» is not a Docker Hub name: an accidental «docker compose pull»
+    # cannot fetch someone else's image under this name.
+    image: localhost/umfragen:latest
+    pull_policy: never
+    build:
+      context: ${UMFRAGEN_SRC:?set UMFRAGEN_SRC to the path of the source code}
+    container_name: umfragen
+    restart: unless-stopped
+    expose:
+      - '3000'
+    env_file:
+      - ./umfragen.env
+    environment:
+      ORIGIN: https://${UMFRAGEN_DOMAIN:?set UMFRAGEN_DOMAIN}
+      DATABASE_URL: /data/survey.db
+      # The proxy sets X-Real-IP; it is trusted only together with a valid X-Proxy-Secret.
+      PROXY_IP_HEADER: X-Real-IP
+    volumes:
+      # A directory, not just the file: in WAL mode SQLite creates side files.
+      # Must be owned by the container user (UID/GID 1000).
+      - ${UMFRAGEN_DATA_DIR:?set UMFRAGEN_DATA_DIR}:/data
+    # Hardening: read-only file system (except /data and /tmp), no Linux capabilities,
+    # no privilege escalation.
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - proxy
+
+networks:
+  proxy:
+    external: true
+    name: ${PROXY_NETWORK:?set PROXY_NETWORK to the Docker network of the reverse proxy}

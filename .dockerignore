@@ -1,0 +1,13 @@
+node_modules
+build
+.svelte-kit
+.env
+.env.*
+!.env.example
+data
+.e2e
+test-results
+*.db
+deploy
+.vscode
+e2e
