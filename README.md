@@ -1,4 +1,4 @@
-# Umfragen – a small self-hosted survey platform
+# Survey – a small self-hosted survey platform
 
 Create surveys, share them by link, and analyse the answers. Built with **SvelteKit 3, Svelte 5 and
 TypeScript**. The user interface is in German.
@@ -41,8 +41,9 @@ TypeScript**. The user interface is in German.
 
 - Every answer is checked on the server with the same logic as in the browser; unknown fields are dropped.
 - Only the one account can edit surveys and see answers (checked on every route and API endpoint).
-- Behind the reverse proxy, the client IP is accepted only if the request carries a shared secret
-  (`PROXY_SECRET`), so other containers cannot fake an IP to get around the rate limits.
+- Behind a reverse proxy, the client IP header is used only if `PROXY_IP_HEADER` is set. With
+  `PROXY_SECRET` it is accepted only from requests carrying that secret; without it, only the proxy may be
+  able to reach the app (see [Client IP and `PROXY_SECRET`](#running-behind-a-reverse-proxy-docker-compose--swag)).
 - CSRF protection, a Content Security Policy with nonces, no framing by other sites (clickjacking),
   rate limiting, a honeypot against spam bots, and protection against formula injection in the CSV.
 - Environment variables are checked at startup: without a valid secret or `OWNER_EMAIL` the app does not start.
@@ -84,61 +85,113 @@ needs its script to build the native module. After updating it, approve the new 
 | `SURVEY_RETENTION_DAYS` | no           | Days until a survey is deleted automatically, default `30`              |
 | `PORT` / `HOST`         | no           | Default `3000` / `0.0.0.0`                                              |
 | `PROXY_IP_HEADER`       | behind proxy | Header that carries the real client IP, e.g. `X-Real-IP` (SWAG)         |
-| `PROXY_SECRET`          | behind proxy | Secret shared with the proxy (`X-Proxy-Secret`), at least 32 characters |
+| `PROXY_SECRET`          | optional     | Secret the proxy sends as `X-Proxy-Secret`, ≥ 32 chars; unset with SWAG |
 
-## Running behind a reverse proxy (Docker Compose, e.g. SWAG)
+## Running behind a reverse proxy (Docker Compose + SWAG)
 
 Templates are in `deploy/`. They contain placeholders only. Every host-specific value (domain, paths,
 network name, secrets, email) belongs in files **on the server, outside of git**.
 
-| File                                             | Purpose                                                           |
-| ------------------------------------------------ | ----------------------------------------------------------------- |
-| `deploy/compose.yaml`                            | Compose project: no host port, hardened container                 |
-| `deploy/env.example` → `.env`                    | Paths, network name, domain (no secrets)                          |
-| `deploy/umfragen.env.example` → `umfragen.env`   | `BETTER_AUTH_SECRET`, `PROXY_SECRET`, `OWNER_EMAIL` – `chmod 600` |
-| `deploy/swag/survey.subdomain.conf.example`      | Virtual host; loads the secret with `include`                     |
-| `deploy/swag/umfragen-proxy-secret.conf.example` | `proxy_set_header X-Proxy-Secret …` – lives outside of git        |
+| File                                       | Purpose                                                               |
+| ------------------------------------------ | --------------------------------------------------------------------- |
+| `deploy/compose.yaml`                      | Compose project: no host port, own network, hardened container        |
+| `deploy/env.example` → `.env`              | Source path, data path, domain, network name (no secrets)             |
+| `deploy/survey.env.example` → `survey.env` | `BETTER_AUTH_SECRET` and `OWNER_EMAIL` only – `chmod 600`, not in git |
+
+`ORIGIN` (`https://` + domain) and `DATABASE_URL` (`/data/survey.db`) are set by `compose.yaml`, not by
+the env file. The package, the image (`localhost/umfragen`) and the container keep the technical name
+`umfragen`; the virtual host below addresses the container by that name. `survey.example.com` is a
+placeholder throughout: the real domain goes only into `.env` (`SURVEY_DOMAIN`) and the virtual host on
+the server.
 
 **Principles**
 
-- **No host port.** Published Docker ports bypass the host firewall. The container only joins the
-  proxy's Docker network (`expose`, not `ports`).
-- **Never put secrets in git**, nor in any configuration that ends up in git or in the Nix store. Even the
-  virtual host does not contain the proxy secret; it loads it from a separate file.
+- **No host port.** Published Docker ports bypass the host firewall. The container has only `expose`,
+  no `ports`.
+- **Its own network.** The container joins exactly one external Docker network, and that network contains
+  only this app and SWAG – not a shared proxy network and not a general-purpose network. Its name is a
+  placeholder (`SURVEY_NETWORK` in `.env`); choose your own.
+- **Never put secrets in git**, nor in any configuration that ends up in git or in the Nix store. The
+  secrets live only in `survey.env` (`chmod 600`). The SWAG virtual host contains no secret at all.
 - **Set `OWNER_EMAIL` before the virtual host accepts requests** – otherwise someone else could create
   the single account. The app does not start without it.
-- **Hardened container:** read-only file system, no capabilities, `no-new-privileges`, runs as the user
-  `node` (UID 1000).
-- **No automatic image updates.** The image is built locally (`localhost/umfragen`, `pull_policy: never`),
-  so a general `docker compose pull` job cannot replace it.
+- **Hardened container:** read-only file system (writable only `/data` and a `tmpfs` on `/tmp`), no
+  capabilities (`cap_drop: ALL`), `no-new-privileges`, runs as the user `node` (UID/GID 1000).
+- **No automatic image updates.** The image is built locally from this repository's `Dockerfile`
+  (`localhost/umfragen`, `pull_policy: never`), so a general `docker compose pull` job cannot replace it,
+  and nothing is pulled from a registry.
+
+**Client IP and `PROXY_SECRET`**
+
+SWAG's `proxy.conf` already sends the client IP as `X-Real-IP`, so `compose.yaml` sets
+`PROXY_IP_HEADER=X-Real-IP` (needed for per-client rate limits). **`PROXY_SECRET` is left out** in this
+setup: SWAG does not send an `X-Proxy-Secret` header, and with a secret set the app would ignore
+`X-Real-IP` and treat every visitor as the SWAG container.
+
+Trusting `X-Real-IP` without a secret is only sensible because **no container other than SWAG can reach
+the app** – no host port, and a network shared with SWAG alone. Any other container in that network could
+send a fake `X-Real-IP` and get around the rate limits. If you ever attach another container to the
+network, this assumption no longer holds. At startup the app logs a `[security]` warning that
+`PROXY_IP_HEADER` is set without `PROXY_SECRET`; in this setup that is expected.
+
+**SWAG virtual host**
+
+A plain TLS proxy to port 3000 of the container. Put it into SWAG's existing `proxy-confs` directory as
+`survey.subdomain.conf` and replace `server_name` with your domain. It needs no extra file, include or
+mount in the SWAG container:
+
+```nginx
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+
+    server_name survey.example.com;
+
+    include /config/nginx/ssl.conf;
+
+    # Surveys are text; the app itself accepts at most 1 MB.
+    client_max_body_size 1m;
+
+    location / {
+        # proxy.conf already sets Host, X-Real-IP and X-Forwarded-* – set no further proxy headers here,
+        # or nginx sends them twice.
+        include /config/nginx/proxy.conf;
+        include /config/nginx/resolver.conf;
+        set $upstream_app umfragen;
+        set $upstream_port 3000;
+        set $upstream_proto http;
+        proxy_pass $upstream_proto://$upstream_app:$upstream_port;
+    }
+}
+```
+
+Because the upstream is a variable, nginx resolves `umfragen` only per request: if the container is not
+running, this site answers `502`, and nginx and the other sites keep working.
 
 **First installation**
 
 1. Create a directory for the Compose project and copy `deploy/compose.yaml` into it. Next to it, fill in
-   `env.example` as `.env` and `umfragen.env.example` as `umfragen.env`:
+   `env.example` as `.env` and `survey.env.example` as `survey.env`:
    ```bash
    openssl rand -base64 32   # → BETTER_AUTH_SECRET
-   openssl rand -hex 32      # → PROXY_SECRET
-   chmod 600 umfragen.env
+   chmod 600 survey.env
    ```
 2. Create the data directory for the container user (SQLite needs write access to the **directory**, not
-   just the file): `install -d -m 700 -o 1000 -g 1000 <UMFRAGEN_DATA_DIR>`
-3. Create the secret include for the proxy outside of git (template
-   `umfragen-proxy-secret.conf.example`, value = `PROXY_SECRET`, `chmod 600`) and mount it **first**,
-   read-only, as `/config/nginx/umfragen-proxy-secret.conf` in the proxy container.
+   just the file): `install -d -m 700 -o 1000 -g 1000 <SURVEY_DATA_DIR>`
+3. Create the dedicated network once (`docker network create <SURVEY_NETWORK>`) and attach SWAG to it in
+   SWAG's own configuration. Attach nothing else to it.
 4. Build the image and start the container: `docker compose build && docker compose up -d`.
    Continue only once it runs and is healthy (`docker ps`).
-5. Create the virtual host from `survey.subdomain.conf.example` (adjust `server_name`), add the
-   subdomain to the TLS certificate, then run **`nginx -t`** in the proxy container and reload only after
-   it passes. If the include file is missing, nginx does not start – and all other sites go down with it.
+5. Add the virtual host above, add the subdomain to the TLS certificate, then run **`nginx -t`** in the
+   SWAG container and reload only after it passes.
 6. Open the site and create the account with the `OWNER_EMAIL` address.
 
-At boot, the Compose project must start **after** the proxy network exists (it is `external`).
+At boot, the Compose project must start **after** the network exists (it is `external`).
 
 **Update**
 
 ```bash
-git -C <UMFRAGEN_SRC> pull
+git -C <SURVEY_SRC> pull
 docker compose build && docker compose up -d   # migrations run automatically at startup
 ```
 
@@ -147,7 +200,7 @@ docker compose build && docker compose up -d   # migrations run automatically at
 Never copy the SQLite file with `cp` while the app is running. Use this on the host instead:
 
 ```bash
-sqlite3 <UMFRAGEN_DATA_DIR>/survey.db ".backup '/path/to/backup/survey-$(date +%F).db'"
+sqlite3 <SURVEY_DATA_DIR>/survey.db ".backup '/path/to/backup/survey-$(date +%F).db'"
 ```
 
 **Monitoring:** the container has a health check (`docker ps` shows `healthy`). A broken survey app
@@ -167,5 +220,5 @@ src/routes/s/[id]/    Public survey page
 src/routes/api/       JSON API (autosave, submitting answers)
 drizzle/              Database migrations
 e2e/                  Playwright tests
-deploy/               Templates for Docker Compose and the reverse proxy (placeholders only)
+deploy/               Docker Compose templates (placeholders only)
 ```

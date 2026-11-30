@@ -33,5 +33,7 @@ playwright-report
 
 # Deployment: host-specific files never go into git
 deploy/.env
+deploy/survey.env
 deploy/umfragen.env
+# deploy/swag/ no longer exists; kept as a safety net against committing a proxy config
 deploy/swag/*.conf

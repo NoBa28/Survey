@@ -1,10 +1,11 @@
-# Docker Compose project: the survey platform behind a reverse proxy (e.g. SWAG).
+# Docker Compose project: the survey platform behind SWAG (TLS reverse proxy).
 #
-# - No host port: only the proxy reaches the container, through the shared Docker network.
-#   (Published Docker ports bypass the host firewall.)
+# - No host port: only SWAG reaches the container (published Docker ports bypass the host firewall).
+# - Network: its own external Docker network that contains ONLY this app and SWAG – not a shared
+#   proxy network and not a general-purpose network. Create it once and attach SWAG to it.
 # - All host-specific values live in two files NEXT TO this file, not in git:
 #     .env           paths, network name, domain        (template: env.example)
-#     umfragen.env   secrets and OWNER_EMAIL, chmod 600 (template: umfragen.env.example)
+#     survey.env   secrets and OWNER_EMAIL, chmod 600 (template: survey.env.example)
 #
 # Build and start:  docker compose build && docker compose up -d
 
@@ -17,24 +18,28 @@ services:
     image: localhost/umfragen:latest
     pull_policy: never
     build:
-      context: ${UMFRAGEN_SRC:?set UMFRAGEN_SRC to the path of the source code}
+      context: ${SURVEY_SRC:?set SURVEY_SRC to the path of the source code}
+      dockerfile: Dockerfile
     container_name: umfragen
     restart: unless-stopped
+    # Only reachable inside the Docker network – no «ports:».
     expose:
       - '3000'
+    # Secrets and OWNER_EMAIL only. ORIGIN and DATABASE_URL are set below, not there.
     env_file:
-      - ./umfragen.env
+      - ./survey.env
     environment:
-      ORIGIN: https://${UMFRAGEN_DOMAIN:?set UMFRAGEN_DOMAIN}
+      ORIGIN: https://${SURVEY_DOMAIN:?set SURVEY_DOMAIN}
       DATABASE_URL: /data/survey.db
-      # The proxy sets X-Real-IP; it is trusted only together with a valid X-Proxy-Secret.
+      # SWAG sets X-Real-IP (via proxy.conf). Trusted without PROXY_SECRET, which is only safe
+      # because SWAG is the only other container in the network – see README.
       PROXY_IP_HEADER: X-Real-IP
     volumes:
       # A directory, not just the file: in WAL mode SQLite creates side files.
-      # Must be owned by the container user (UID/GID 1000).
-      - ${UMFRAGEN_DATA_DIR:?set UMFRAGEN_DATA_DIR}:/data
+      # Must be owned by the container user node (UID/GID 1000), mode 700.
+      - ${SURVEY_DATA_DIR:?set SURVEY_DATA_DIR}:/data
     # Hardening: read-only file system (except /data and /tmp), no Linux capabilities,
-    # no privilege escalation.
+    # no privilege escalation. The image runs as the user node (USER in the Dockerfile).
     read_only: true
     tmpfs:
       - /tmp
@@ -43,9 +48,9 @@ services:
     security_opt:
       - no-new-privileges:true
     networks:
-      - proxy
+      - swag
 
 networks:
-  proxy:
+  swag:
     external: true
-    name: ${PROXY_NETWORK:?set PROXY_NETWORK to the Docker network of the reverse proxy}
+    name: ${SURVEY_NETWORK:?set SURVEY_NETWORK to the Docker network shared only by this app and SWAG}
