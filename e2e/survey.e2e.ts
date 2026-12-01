@@ -6,8 +6,8 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 
 const stamp = Date.now();
-const alice = { name: 'Alice', email: 'alice@example.com', password: 'passwort-alice' };
-const bob = { name: 'Bob', email: `bob-${stamp}@example.com`, password: 'passwort-bob-1' };
+const alice = { name: 'Alice', email: 'alice@example.com', password: 'password-alice' };
+const bob = { name: 'Bob', email: `bob-${stamp}@example.com`, password: 'password-bob-1' };
 
 async function register(browser: Browser, user: typeof alice): Promise<Page> {
 	const page = await (await browser.newContext()).newPage();
@@ -29,7 +29,7 @@ async function createSurvey(page: Page): Promise<string> {
 /** Anonymous person without an account */
 const anonymous = async (browser: Browser) => (await browser.newContext()).newPage();
 
-test.describe.serial('Umfrage erstellen, teilen, beantworten, auswerten', () => {
+test.describe.serial('Create, share, answer and analyse a survey', () => {
 	let alicePage: Page;
 	let surveyId: string;
 
@@ -38,13 +38,13 @@ test.describe.serial('Umfrage erstellen, teilen, beantworten, auswerten', () => 
 		surveyId = await createSurvey(alicePage);
 		const p = alicePage;
 
-		await p.getByLabel('Titel', { exact: true }).fill('Teamausflug');
+		await p.getByLabel('Titel', { exact: true }).fill('Team outing');
 		// Edit the first question (single choice)
 		await p.getByRole('button', { name: /Einfachauswahl: Unbenannte Frage bearbeiten/ }).click();
-		await p.getByLabel('Fragetext').fill('Welches Ziel?');
-		await p.getByLabel('Option 1').fill('Berge');
+		await p.getByLabel('Fragetext').fill('Which destination?');
+		await p.getByLabel('Option 1').fill('Mountains');
 		await p.getByRole('button', { name: '+ Option hinzufügen' }).click();
-		await p.getByLabel('Option 2').fill('See');
+		await p.getByLabel('Option 2').fill('Lake');
 		await p.getByText('Pflichtfrage').click();
 		await p.getByRole('button', { name: 'Fertig' }).click();
 		// New page with a rating
@@ -53,7 +53,7 @@ test.describe.serial('Umfrage erstellen, teilen, beantworten, auswerten', () => 
 		await p.getByRole('button', { name: 'Fertig' }).click();
 		await p.getByRole('button', { name: '+ Frage hinzufügen' }).click();
 		await p.getByRole('button', { name: /Bewertung/ }).click();
-		await p.getByLabel('Fragetext').fill('Wie motiviert bist du?');
+		await p.getByLabel('Fragetext').fill('How motivated are you?');
 		await p.getByRole('button', { name: 'Fertig' }).click();
 		await expect(p.locator('.save-state')).toHaveText('Gespeichert', { timeout: 5000 });
 	});
@@ -61,6 +61,24 @@ test.describe.serial('Umfrage erstellen, teilen, beantworten, auswerten', () => 
 	test('A draft cannot be reached through the link yet', async ({ browser }) => {
 		const res = await (await anonymous(browser)).goto(`/s/${surveyId}`);
 		expect(res?.status()).toBe(404);
+	});
+
+	test('Preview and tabs stay in the same tab and lead back', async () => {
+		const p = alicePage;
+		const pagesBefore = p.context().pages().length;
+		await p.getByRole('link', { name: 'Vorschau' }).click();
+		await p.waitForURL(new RegExp(`/s/${surveyId}\\?preview=1$`));
+		expect(p.context().pages().length).toBe(pagesBefore); // no new browser tab
+		await expect(p.getByText('Vorschau – Antworten werden nicht gespeichert.')).toBeVisible();
+		await expect(p.getByRole('heading', { name: 'Team outing' })).toBeVisible();
+
+		await p.getByRole('link', { name: '← Zurück zum Editor' }).click();
+		await p.waitForURL(new RegExp(`/surveys/${surveyId}/edit$`));
+
+		await p.getByRole('link', { name: 'Antworten (0)' }).click();
+		await p.waitForURL(new RegExp(`/surveys/${surveyId}/results$`));
+		await p.getByRole('link', { name: 'Fragen', exact: true }).click();
+		await p.waitForURL(new RegExp(`/surveys/${surveyId}/edit$`));
 	});
 
 	test('Alice publishes and gets the link to share', async () => {
@@ -76,10 +94,12 @@ test.describe.serial('Umfrage erstellen, teilen, beantworten, auswerten', () => 
 	test('A person without an account answers through the link', async ({ browser }) => {
 		const p = await anonymous(browser);
 		await p.goto(`/s/${surveyId}`);
-		await expect(p.getByRole('heading', { name: 'Teamausflug' })).toBeVisible();
+		await expect(p.getByRole('heading', { name: 'Team outing' })).toBeVisible();
+		// respondents see nothing of the owner's navigation
+		await expect(p.getByRole('navigation', { name: 'Umfrage verwalten' })).toHaveCount(0);
 		await p.getByRole('button', { name: 'Weiter' }).click();
 		await expect(p.getByText('Diese Frage ist erforderlich.')).toBeVisible();
-		await p.getByLabel('See').check();
+		await p.getByLabel('Lake').check();
 		await p.getByRole('button', { name: 'Weiter' }).click();
 		await expect(p.getByText('Seite 2 von 2')).toBeVisible();
 		await p.getByLabel('4 von 5 Sternen').check({ force: true });
@@ -102,7 +122,7 @@ test.describe.serial('Umfrage erstellen, teilen, beantworten, auswerten', () => 
 	test('A second person without an account answers too', async ({ browser }) => {
 		const p = await anonymous(browser);
 		await p.goto(`/s/${surveyId}`);
-		await p.getByLabel('Berge').check();
+		await p.getByLabel('Mountains').check();
 		await p.getByRole('button', { name: 'Weiter' }).click();
 		await p.getByRole('button', { name: 'Absenden' }).click();
 		await expect(p.getByText('Vielen Dank!')).toBeVisible();
@@ -119,15 +139,15 @@ test.describe.serial('Umfrage erstellen, teilen, beantworten, auswerten', () => 
 		const p = alicePage;
 		await p.goto(`/surveys/${surveyId}/results`);
 		await expect(p.getByRole('heading', { name: '2 Antworten' })).toBeVisible();
-		await expect(p.locator('.bars').first()).toContainText('See');
+		await expect(p.locator('.bars').first()).toContainText('Lake');
 		await p.getByRole('link', { name: 'Einzelantworten' }).click();
 		await expect(p.getByText('Antwort 2 von 2')).toBeVisible();
 
 		const csv = await p.request.get(`/surveys/${surveyId}/export.csv`);
 		expect(csv.headers()['content-type']).toContain('text/csv');
 		const text = await csv.text();
-		expect(text).toContain('Welches Ziel?');
-		expect(text).toContain('See');
+		expect(text).toContain('Which destination?');
+		expect(text).toContain('Lake');
 	});
 
 	test('A second account cannot be created', async ({ browser }) => {

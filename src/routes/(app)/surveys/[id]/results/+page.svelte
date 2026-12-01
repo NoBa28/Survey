@@ -4,6 +4,7 @@
 	import { page } from '$app/state';
 	import Topbar from '#lib/components/Topbar.svelte';
 	import ShareDialog from '#lib/components/ShareDialog.svelte';
+	import SurveyNav from '#lib/components/SurveyNav.svelte';
 	import StatsCard from '#lib/results/StatsCard.svelte';
 	import Tooltip from '#lib/results/Tooltip.svelte';
 	import { isInput, type InputQuestion } from '#lib/survey/logic.ts';
@@ -38,23 +39,11 @@
 
 <Topbar>
 	<span class="strong ellipsis">{data.survey.title}</span>
-	<nav class="tabs">
-		<a class="tab" href={resolve('/(app)/surveys/[id]/edit', { id: data.id })}>Fragen</a>
-		<a
-			class="tab"
-			class:active={tab === 'summary'}
-			href={resolve('/(app)/surveys/[id]/results?tab=summary', { id: data.id })}
-		>
-			Zusammenfassung
-		</a>
-		<a
-			class="tab"
-			class:active={tab === 'individual'}
-			href={resolve('/(app)/surveys/[id]/results?tab=individual', { id: data.id })}
-		>
-			Einzelantworten
-		</a>
-	</nav>
+	<SurveyNav id={data.id} active="results" responses={responses.length} />
+	{#snippet actions()}
+		<a class="btn sm" href={resolve('/s/[id]?preview=1', { id: data.id })}>Vorschau</a>
+		<button class="btn sm" onclick={() => (shareOpen = true)}>Teilen</button>
+	{/snippet}
 </Topbar>
 
 <main class="container narrow">
@@ -68,7 +57,6 @@
 		>
 			CSV / Excel
 		</a>
-		<button class="btn sm" onclick={() => (shareOpen = true)}>Teilen</button>
 		{#if responses.length}
 			<form
 				method="post"
@@ -91,6 +79,27 @@
 			</form>
 		{/if}
 	</div>
+
+	{#if responses.length}
+		<nav class="tabs subtabs" aria-label="Ansicht">
+			<a
+				class="tab"
+				class:active={tab === 'summary'}
+				aria-current={tab === 'summary' ? 'page' : undefined}
+				href={resolve('/(app)/surveys/[id]/results?tab=summary', { id: data.id })}
+			>
+				Zusammenfassung
+			</a>
+			<a
+				class="tab"
+				class:active={tab === 'individual'}
+				aria-current={tab === 'individual' ? 'page' : undefined}
+				href={resolve('/(app)/surveys/[id]/results?tab=individual', { id: data.id })}
+			>
+				Einzelantworten
+			</a>
+		</nav>
+	{/if}
 
 	{#if !responses.length}
 		<div class="card empty">

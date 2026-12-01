@@ -1,5 +1,5 @@
 // Analysis: pure functions, so they are testable and run in the browser as well as on the server.
-import { OTHER, isInput, otherKey, scaleRange, type InputQuestion } from './logic';
+import { OTHER, formatIsoDate, isInput, otherKey, scaleRange, type InputQuestion } from './logic';
 import type { Answers, AnswerValue, StoredResponse, SurveyData } from './schema';
 
 export interface BarItem {
@@ -132,6 +132,13 @@ export function questionStats(q: InputQuestion, responses: StoredResponse[]): Qu
 				values: vals as number[]
 			};
 		}
+		case 'date':
+			// chronological, shown as TT.MM.JJJJ
+			return {
+				kind: 'text',
+				n,
+				values: (vals as string[]).slice().sort().map(formatIsoDate)
+			};
 		default:
 			return { kind: 'text', n, values: vals.map(String) };
 	}
@@ -163,6 +170,8 @@ export function formatAnswer(q: InputQuestion, a: Answers, rowId?: string): stri
 			if (rowId) return col(rowId);
 			return q.rows.map((r) => `${r.label}: ${col(r.id) || '–'}`).join('\n');
 		}
+		case 'date':
+			return typeof v === 'string' ? formatIsoDate(v) : JSON.stringify(v);
 		default:
 			return typeof v === 'string' || typeof v === 'number' ? String(v) : JSON.stringify(v);
 	}
@@ -170,7 +179,8 @@ export function formatAnswer(q: InputQuestion, a: Answers, rowId?: string): stri
 
 // ---------- CSV ----------
 function csvCell(value: string | number | null | undefined): string {
-	let s = value === undefined || value === null ? '' : String(value);
+	if (typeof value === 'number') return String(value); // real numbers stay numbers in Excel
+	let s = value ?? '';
 	if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; // protects against formula injection in Excel
 	return /[";\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
@@ -187,7 +197,14 @@ export function buildCsv(data: SurveyData, responses: StoredResponse[]): string 
 	const lines = [header.map(csvCell).join(';')];
 	for (const r of responses) {
 		const line: (string | number)[] = [r.id, new Date(r.createdAt).toISOString()];
-		for (const c of cols) line.push(formatAnswer(c.q, r.answers, c.rowId) ?? '');
+		for (const c of cols) {
+			const v = r.answers[c.q.id];
+			// numeric answers are written as numbers, not as (formula-protected) text;
+			// dates stay ISO (JJJJ-MM-TT): Excel recognises them and they sort correctly
+			if (typeof v === 'number') line.push(v);
+			else if (c.q.type === 'date' && typeof v === 'string') line.push(v);
+			else line.push(formatAnswer(c.q, r.answers, c.rowId) ?? '');
+		}
 		lines.push(line.map(csvCell).join(';'));
 	}
 	return '﻿' + lines.join('\r\n');

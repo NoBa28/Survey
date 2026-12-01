@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { OTHER, otherKey, scaleRange, type InputQuestion } from '#lib/survey/logic.ts';
+	import { OTHER, dateRange, otherKey, scaleRange, type InputQuestion } from '#lib/survey/logic.ts';
 	import type { Answers } from '#lib/survey/schema.ts';
 	import RankingInput from './RankingInput.svelte';
 
@@ -69,6 +69,8 @@
 		type="date"
 		class="short-input"
 		aria-labelledby={labelId}
+		min={dateRange(q)[0]}
+		max={dateRange(q)[1]}
 		value={answers[q.id] ?? ''}
 		oninput={(e) => set(e.currentTarget.value)}
 	/>

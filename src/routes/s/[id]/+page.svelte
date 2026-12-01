@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
 	import { browser } from '$app/env';
+	import { resolve } from '$app/paths';
 	import QuestionInput from '#lib/respond/QuestionInput.svelte';
 	import { buildPages, isInput, validateAnswer } from '#lib/survey/logic.ts';
 	import type { Answers } from '#lib/survey/schema.ts';
@@ -9,7 +10,9 @@
 	let { data }: PageProps = $props();
 
 	// svelte-ignore state_referenced_locally
-	const { survey, id, preview, closed } = data;
+	const { survey, id, preview, closed, draft, isOwner } = data;
+	const editHref = resolve('/(app)/surveys/[id]/edit', { id });
+	const resultsHref = resolve('/(app)/surveys/[id]/results', { id });
 	const pages = buildPages(survey.questions);
 
 	let answers = $state<Answers>({});
@@ -78,6 +81,18 @@
 		el?.querySelector<HTMLElement>('input, textarea, select')?.focus({ preventScroll: true });
 	}
 
+	/** Start the survey again from the beginning (preview, or the owner testing the live form). */
+	function restart() {
+		answers = {};
+		errors = {};
+		formError = '';
+		website = '';
+		current = 0;
+		done = false;
+		alreadyDone = false;
+		window.scrollTo({ top: 0 });
+	}
+
 	function back() {
 		current = Math.max(0, current - 1);
 		errors = {};
@@ -138,17 +153,59 @@
 </svelte:head>
 
 <div class="survey-page">
-	{#if preview}<div class="preview-banner">Vorschau – Antworten werden nicht gespeichert.</div>{/if}
+	{#if isOwner}
+		<!-- Only for the account owner: the way back. Respondents see nothing of this. -->
+		<nav class="owner-bar" class:preview aria-label="Umfrage verwalten">
+			<a class="btn sm" href={editHref}>← Zurück zum Editor</a>
+			<span class="owner-bar-text">
+				{#if preview}
+					Vorschau – Antworten werden nicht gespeichert.
+				{:else if draft}
+					Entwurf – nur Sie sehen diese Seite.
+				{:else}
+					Öffentliche Ansicht – eine Antwort hier wird gespeichert.
+				{/if}
+			</span>
+			{#if preview && (current > 0 || done)}
+				<button class="btn sm" onclick={restart}>Von vorne</button>
+			{/if}
+			<a class="btn sm" href={resultsHref}>Antworten</a>
+		</nav>
+	{/if}
 	<div class="survey-wrap">
-		{#if done}
+		{#if done && preview}
+			<div class="card survey-head">
+				<h1>{survey.title}</h1>
+				<p class="desc strong-text">Ende der Vorschau.</p>
+				<p class="desc">
+					So sehen Teilnehmende die Seite nach dem Absenden. Es wurde nichts gespeichert.
+				</p>
+				<div class="row end-actions">
+					<a class="btn primary" href={editHref}>Zurück zum Editor</a>
+					<button class="btn" onclick={restart}>Vorschau neu starten</button>
+				</div>
+			</div>
+		{:else if done}
 			<div class="card survey-head">
 				<h1>{survey.title}</h1>
 				<p class="desc strong-text">Vielen Dank! Ihre Antwort wurde gespeichert.</p>
+				{#if isOwner}
+					<div class="row end-actions">
+						<a class="btn primary" href={resultsHref}>Antworten ansehen</a>
+						<a class="btn" href={editHref}>Zurück zum Editor</a>
+					</div>
+				{/if}
 			</div>
 		{:else if alreadyDone}
 			<div class="card survey-head">
 				<h1>{survey.title}</h1>
 				<p class="desc">Sie haben an dieser Umfrage bereits teilgenommen. Vielen Dank!</p>
+				{#if isOwner}
+					<div class="row end-actions">
+						<a class="btn primary" href={resultsHref}>Antworten ansehen</a>
+						<button class="btn" onclick={restart}>Trotzdem erneut ausfüllen</button>
+					</div>
+				{/if}
 			</div>
 		{:else if closed && !preview}
 			<div class="card survey-head">

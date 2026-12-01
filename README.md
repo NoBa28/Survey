@@ -49,6 +49,8 @@ TypeScript**. The user interface is in German.
 - Environment variables are checked at startup: without a valid secret or `OWNER_EMAIL` the app does not start.
 - Behind a TLS proxy the app only sees HTTP, but because `ORIGIN=https://…` it still sets cookies as
   `Secure` (with the `__Secure-` prefix), and CSRF checks run against the same address.
+- Sign-in and registration through the forms have their own rate limit per client IP (10 sign-in attempts
+  per 15 minutes, 5 registration attempts per hour), because Better Auth's limiter only covers `/api/auth/*`.
 - Fail2Ban-friendly: a wrong password in the login form returns `400`, not `401`. If the session expires
   while the editor is open, autosave stops after the first `401` instead of being rejected on every change.
 
@@ -133,6 +135,19 @@ the app** – no host port, and a network shared with SWAG alone. Any other cont
 send a fake `X-Real-IP` and get around the rate limits. If you ever attach another container to the
 network, this assumption no longer holds. At startup the app logs a `[security]` warning that
 `PROXY_IP_HEADER` is set without `PROXY_SECRET`; in this setup that is expected.
+
+_Optional hardening_ – makes the app independent of the network layout. Generate a secret
+(`openssl rand -base64 32`), set it as `PROXY_SECRET=…` in `survey.env`, and add one line to the
+`location /` block of the SWAG virtual host below, after the `include` lines:
+
+```nginx
+proxy_set_header X-Proxy-Secret "<the same secret>";
+```
+
+`proxy.conf` does not set this header, so it is not sent twice. Set both at the same time and reload SWAG
+(`docker exec swag nginx -s reload`): with the secret in the app but not yet in SWAG, every visitor shares
+the rate limits of the SWAG container. The virtual host file then contains a secret – keep it readable by
+root only. Afterwards the `[security]` warning at startup is gone.
 
 **SWAG virtual host**
 

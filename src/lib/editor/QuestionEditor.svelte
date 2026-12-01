@@ -1,5 +1,12 @@
 <script lang="ts">
-	import { TYPES, scaleRange } from '#lib/survey/logic.ts';
+	import {
+		DATE_MAX,
+		DATE_MIN,
+		TYPES,
+		formatIsoDate,
+		scaleRange,
+		settingsProblem
+	} from '#lib/survey/logic.ts';
 	import type { Question, QuestionType } from '#lib/survey/schema.ts';
 	import Switch from '#lib/ui/Switch.svelte';
 	import NumberField from '#lib/ui/NumberField.svelte';
@@ -13,6 +20,7 @@
 		onInsert
 	}: { editor: EditorState; q: Question; index: number; onInsert: (at: number) => void } = $props();
 
+	const problem = $derived(settingsProblem(q));
 	const typeEntries = Object.entries(TYPES) as [QuestionType, (typeof TYPES)[QuestionType]][];
 	const markers: Record<string, (k: number) => string> = {
 		choice: () => '◯',
@@ -138,6 +146,35 @@
 				<NumberField label="Maximum" bind:value={q.max} />
 			</div>
 			<div class="sub"><Switch label="Nur ganze Zahlen" bind:checked={q.integer} /></div>
+		{:else if q.type === 'date'}
+			<div class="inline-fields">
+				<div class="field">
+					<label for="dmin-{q.id}">Frühestes Datum</label>
+					<input
+						id="dmin-{q.id}"
+						type="date"
+						value={q.minDate ?? ''}
+						oninput={(e) => (q.minDate = e.currentTarget.value || undefined)}
+					/>
+				</div>
+				<div class="field">
+					<label for="dmax-{q.id}">Spätestes Datum</label>
+					<input
+						id="dmax-{q.id}"
+						type="date"
+						value={q.maxDate ?? ''}
+						oninput={(e) => (q.maxDate = e.currentTarget.value || undefined)}
+					/>
+				</div>
+			</div>
+			<p class="small muted sub">
+				Leer gelassen gilt {formatIsoDate(DATE_MIN)} bis {formatIsoDate(DATE_MAX)}.
+			</p>
+		{/if}
+		{#if problem}
+			<p class="small error-text" role="alert">
+				{problem} Änderungen werden erst gespeichert, wenn das behoben ist.
+			</p>
 		{/if}
 	</div>
 

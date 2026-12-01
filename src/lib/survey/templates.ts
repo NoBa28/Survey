@@ -54,8 +54,9 @@ export function defaultsFor(type: QuestionType, prev?: Question): Question {
 		case 'paragraph':
 		case 'number':
 		case 'email':
-		case 'date':
 			return { ...base, type, required };
+		case 'date':
+			return prev?.type === 'date' ? { ...prev, ...base } : { ...base, type, required };
 		case 'statement':
 		case 'section':
 			return { ...base, type };

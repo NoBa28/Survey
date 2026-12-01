@@ -10,6 +10,8 @@ export const load: PageServerLoad = ({ params, locals, url }) => {
 		id: row.id,
 		survey: row.data,
 		closed: row.status === 'closed',
+		draft: row.status === 'draft',
+		isOwner,
 		preview: isOwner && url.searchParams.has('preview')
 	};
 };

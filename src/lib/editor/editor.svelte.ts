@@ -40,7 +40,7 @@ export class EditorState {
 		this.saveState = 'dirty';
 		if (this.#timer) clearTimeout(this.#timer);
 		this.#timer = setTimeout(() => {
-			this.#inflight = this.#save();
+			this.#inflight = this.#queueSave();
 		}, 700);
 	}
 
@@ -48,9 +48,16 @@ export class EditorState {
 		return this.#timer !== null || this.saveState === 'saving' || this.saveState === 'expired';
 	}
 
-	async #save(): Promise<void> {
+	/** Saves only after the previous save has finished, so requests cannot overtake each other. */
+	#queueSave(): Promise<void> {
 		this.#timer = null;
-		const body = JSON.stringify({ data: this.data });
+		return this.#inflight.then(() => this.#save());
+	}
+
+	async #save(): Promise<void> {
+		if (this.saveState === 'expired') return;
+		const snapshot = JSON.stringify(this.data);
+		const body = `{"data":${snapshot}}`;
 		this.saveState = 'saving';
 		try {
 			const res = await fetch(`/api/surveys/${this.id}`, {
@@ -70,7 +77,8 @@ export class EditorState {
 				const body = (await res.json().catch(() => null)) as App.Error | null;
 				throw new Error(body?.message ?? `Fehler ${res.status}`);
 			}
-			this.#lastSaved = JSON.stringify(this.data);
+			// Exactly what was sent – later edits are picked up by the next scheduled save.
+			this.#lastSaved = snapshot;
 			this.saveState = this.#timer ? 'dirty' : 'saved';
 			this.saveError = '';
 		} catch (e) {
@@ -82,14 +90,14 @@ export class EditorState {
 	/** Save again after signing in again (e.g. in another tab). */
 	retry(): void {
 		this.saveState = 'dirty';
-		this.#inflight = this.#save();
+		this.#inflight = this.#queueSave();
 	}
 
 	/** Save pending changes right away (before preview, sharing or leaving the page). */
 	async flush(): Promise<void> {
 		if (this.#timer && this.saveState !== 'expired') {
 			clearTimeout(this.#timer);
-			this.#inflight = this.#save();
+			this.#inflight = this.#queueSave();
 		}
 		await this.#inflight;
 	}

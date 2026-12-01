@@ -65,6 +65,64 @@ const ids = (items: { id: string }[]) => new Set(items.map((o) => o.id));
 const isStrArray = (v: unknown): v is string[] =>
 	Array.isArray(v) && v.every((x) => typeof x === 'string');
 
+/** YYYY-MM-DD and a day that really exists (Date.parse accepts e.g. 2023-02-29). */
+export function isCalendarDate(v: unknown): v is string {
+	if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+	const d = new Date(v + 'T00:00:00Z');
+	return !isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+}
+
+/** Plausible range for date answers when the question sets no own limit. */
+export const DATE_MIN = '1900-01-01';
+export const DATE_MAX = '2100-12-31';
+
+/** Earliest and latest allowed date of a question (ISO strings, compare as text). */
+export function dateRange(q: QuestionOf<'date'>): [string, string] {
+	return [q.minDate ?? DATE_MIN, q.maxDate ?? DATE_MAX];
+}
+
+/** '2024-03-05' → '05.03.2024' (Swiss format). Other values are returned unchanged. */
+export function formatIsoDate(v: string): string {
+	const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
+	return m ? `${m[3]}.${m[2]}.${m[1]}` : v;
+}
+
+/**
+ * Settings of a question that contradict each other, so that nobody could answer it.
+ * Used by the editor (as a hint) and by the schema (the server refuses to save them).
+ */
+export function settingsProblem(q: Question): string | null {
+	switch (q.type) {
+		case 'text':
+		case 'paragraph':
+			if (q.minLength != null && q.maxLength != null && q.minLength > q.maxLength)
+				return 'Die minimale Zeichenzahl ist grösser als die maximale.';
+			return null;
+		case 'checkbox': {
+			const available = q.options.length + (q.allowOther ? 1 : 0);
+			if (q.minSelect && q.maxSelect && q.minSelect > q.maxSelect)
+				return '«Mindestens auswählen» ist grösser als «Höchstens auswählen».';
+			if (q.minSelect && q.minSelect > available)
+				return `«Mindestens auswählen» ist grösser als die Anzahl Optionen (${available}).`;
+			return null;
+		}
+		case 'number':
+			if (q.min != null && q.max != null && q.min > q.max)
+				return 'Das Minimum ist grösser als das Maximum.';
+			if (q.integer && q.min != null && q.max != null && Math.ceil(q.min) > Math.floor(q.max))
+				return 'Zwischen Minimum und Maximum liegt keine ganze Zahl.';
+			return null;
+		case 'date': {
+			const [min, max] = dateRange(q);
+			if (min > max)
+				return `Das früheste Datum (${formatIsoDate(min)}) liegt nach dem spätesten (${formatIsoDate(max)}).`;
+			return null;
+		}
+		default:
+			return null;
+	}
+}
+
 /** Returns an error message, or null if the answer is valid. */
 export function validateAnswer(
 	q: InputQuestion,
@@ -102,10 +160,13 @@ export function validateAnswer(
 			if (q.max != null && v > q.max) return `Höchstens ${q.max}.`;
 			return null;
 		}
-		case 'date':
-			return typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !isNaN(Date.parse(v))
-				? null
-				: 'Bitte ein gültiges Datum eingeben.';
+		case 'date': {
+			if (!isCalendarDate(v)) return 'Bitte ein gültiges Datum eingeben.';
+			const [min, max] = dateRange(q);
+			if (v < min) return `Frühestens ${formatIsoDate(min)}.`;
+			if (v > max) return `Spätestens ${formatIsoDate(max)}.`;
+			return null;
+		}
 		case 'choice':
 		case 'dropdown':
 			if (v === OTHER) return checkOther(q.allowOther);

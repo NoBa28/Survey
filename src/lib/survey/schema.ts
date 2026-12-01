@@ -1,8 +1,10 @@
 // Data model of a survey. Zod checks everything the editor saves and drops unknown fields.
 // The TypeScript types are derived from it.
 import { z } from 'zod';
+import { isCalendarDate, settingsProblem } from './logic';
 
 const id = z.string().regex(/^[\w-]{1,40}$/, 'Ungültige ID');
+const isoDate = z.string().refine(isCalendarDate, 'Ungültiges Datum (JJJJ-MM-TT)');
 const optInt = (min: number, max: number) => z.number().int().min(min).max(max).optional();
 
 export const optionSchema = z.object({ id, label: z.string().max(1000) });
@@ -48,7 +50,12 @@ export const questionSchema = z.discriminatedUnion('type', [
 		integer: z.boolean().optional()
 	}),
 	z.object({ ...base, type: z.literal('email') }),
-	z.object({ ...base, type: z.literal('date') }),
+	z.object({
+		...base,
+		type: z.literal('date'),
+		minDate: isoDate.optional(),
+		maxDate: isoDate.optional()
+	}),
 	z.object({ ...base, type: z.literal('statement') }),
 	z.object({ ...base, type: z.literal('section') })
 ]);
@@ -64,6 +71,8 @@ export const surveyDataSchema = z
 		for (const q of d.questions) {
 			if (seen.has(q.id)) ctx.addIssue({ code: 'custom', message: `Doppelte Fragen-ID ${q.id}` });
 			seen.add(q.id);
+			const problem = settingsProblem(q);
+			if (problem) ctx.addIssue({ code: 'custom', message: `${q.title || 'Frage'}: ${problem}` });
 		}
 	});
 

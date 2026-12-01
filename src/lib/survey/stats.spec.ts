@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { InputQuestion } from './logic';
 import type { StoredResponse, SurveyData } from './schema';
-import { buildCsv, median, questionStats } from './stats';
+import { buildCsv, formatAnswer, median, questionStats } from './stats';
 
 const resp = (
 	answers: StoredResponse['answers'],
@@ -85,7 +85,7 @@ describe('CSV export', () => {
 				id: 'm',
 				type: 'matrix',
 				title: 'M',
-				rows: [{ id: 'r', label: 'Zeile' }],
+				rows: [{ id: 'r', label: 'Row' }],
 				columns: [{ id: 'c', label: 'Gut' }]
 			}
 		]
@@ -95,7 +95,7 @@ describe('CSV export', () => {
 		const csv = buildCsv(data, [resp({ q1: 'Anna; "B"', m: { r: 'c' } })]);
 		expect(csv.startsWith('﻿')).toBe(true);
 		const [header, row] = csv.slice(1).split('\r\n');
-		expect(header).toBe('ID;Eingegangen;Name;M [Zeile]');
+		expect(header).toBe('ID;Eingegangen;Name;M [Row]');
 		expect(row).toContain('"Anna; ""B"""');
 		expect(row.endsWith(';Gut')).toBe(true);
 	});
@@ -103,5 +103,33 @@ describe('CSV export', () => {
 	it('defuses formulas (Excel injection)', () => {
 		const csv = buildCsv(data, [resp({ q1: '=HYPERLINK("x")' })]);
 		expect(csv).toContain(`'=HYPERLINK`);
+	});
+
+	it('writes numeric answers as numbers, also negative ones', () => {
+		const withNumber: SurveyData = {
+			title: 'T',
+			questions: [{ id: 'n', type: 'number', title: 'Zahl' }]
+		};
+		const csv = buildCsv(withNumber, [resp({ n: -5 })]);
+		const row = csv.slice(1).split('\r\n')[1];
+		expect(row.endsWith(';-5')).toBe(true);
+	});
+
+	it('keeps dates as JJJJ-MM-TT in the CSV, but shows TT.MM.JJJJ elsewhere', () => {
+		const withDate: SurveyData = {
+			title: 'T',
+			questions: [{ id: 'd', type: 'date', title: 'Datum' }]
+		};
+		const q = withDate.questions[0] as InputQuestion;
+		const csv = buildCsv(withDate, [resp({ d: '2024-03-05' })]);
+		expect(csv.slice(1).split('\r\n')[1].endsWith(';2024-03-05')).toBe(true);
+		expect(formatAnswer(q, { d: '2024-03-05' })).toBe('05.03.2024');
+		const s = questionStats(q, [resp({ d: '2024-03-05' }), resp({ d: '2023-12-24' })]);
+		expect(s).toMatchObject({ kind: 'text', n: 2, values: ['24.12.2023', '05.03.2024'] });
+	});
+
+	it('still defuses text that starts with a minus', () => {
+		const csv = buildCsv(data, [resp({ q1: '-1+2' })]);
+		expect(csv).toContain(`'-1+2`);
 	});
 });

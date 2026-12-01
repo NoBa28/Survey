@@ -21,7 +21,7 @@ describe('resolveClientIp', () => {
 		const cfg = { ipHeader: 'x-real-ip', secret: SECRET };
 		expect(resolveClientIp(h({ 'x-real-ip': '6.6.6.6' }), socket, cfg)).toBe(socket);
 		expect(
-			resolveClientIp(h({ 'x-real-ip': '6.6.6.6', 'x-proxy-secret': 'falsch' }), socket, cfg)
+			resolveClientIp(h({ 'x-real-ip': '6.6.6.6', 'x-proxy-secret': 'wrong' }), socket, cfg)
 		).toBe(socket);
 		expect(
 			resolveClientIp(h({ 'x-real-ip': '6.6.6.6', 'x-proxy-secret': 'b'.repeat(40) }), socket, cfg)

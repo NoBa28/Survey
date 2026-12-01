@@ -63,7 +63,7 @@
 		</div>
 	</div>
 	<div class="row" style="margin-top: 1rem">
-		<a class="btn" href={path} target="_blank" rel="noopener">Öffnen</a>
+		<a class="btn" href={path} onclick={() => (open = false)}>Öffnen</a>
 		<span class="spacer"></span>
 		<button class="btn" onclick={() => (open = false)}>Schliessen</button>
 	</div>

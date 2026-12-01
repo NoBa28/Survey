@@ -1,10 +1,11 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { beforeNavigate } from '$app/navigation';
+	import { beforeNavigate, goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import Topbar from '#lib/components/Topbar.svelte';
 	import StatusBadge from '#lib/components/StatusBadge.svelte';
 	import ShareDialog from '#lib/components/ShareDialog.svelte';
+	import SurveyNav from '#lib/components/SurveyNav.svelte';
 	import QuestionEditor from '#lib/editor/QuestionEditor.svelte';
 	import QuestionSummary from '#lib/editor/QuestionSummary.svelte';
 	import TypeMenu from '#lib/editor/TypeMenu.svelte';
@@ -45,11 +46,16 @@
 		return editor.questions.map((q) => (isInput(q) ? ++n : null));
 	});
 
-	beforeNavigate(({ willUnload, cancel }) => {
+	beforeNavigate(({ willUnload, cancel, to }) => {
 		if (!editor.pending) return;
-		if (willUnload)
-			cancel(); // the browser asks «leave page?»
-		else void editor.flush();
+		if (willUnload) return cancel(); // the browser asks «leave page?»
+		if (editor.saveState === 'expired') return; // nothing can be saved; the notice explains it
+		// Save first, then continue: otherwise the next page (e.g. the preview) could load the old state.
+		cancel();
+		void editor.flush().then(() => {
+			// eslint-disable-next-line svelte/no-navigation-without-resolve -- to.url comes from a link that was already resolved
+			if (to?.url) void goto(to.url);
+		});
 	});
 
 	async function setStatus(s: SurveyStatus) {
@@ -59,11 +65,6 @@
 		} catch (e) {
 			toast(e instanceof Error ? e.message : 'Fehler');
 		}
-	}
-
-	async function preview() {
-		await editor.flush();
-		window.open(`${resolve('/s/[id]', { id: editor.id })}?preview=1`, '_blank', 'noopener');
 	}
 
 	function openMenu(at: number) {
@@ -76,6 +77,7 @@
 
 <Topbar>
 	<span class="strong ellipsis">{editor.data.title || 'Umfrage'}</span>
+	<SurveyNav id={editor.id} active="edit" responses={data.responses} />
 	{#snippet actions()}
 		<div class="row">
 			<span
@@ -87,10 +89,7 @@
 				{saveLabels[editor.saveState]}
 			</span>
 			<StatusBadge status={editor.status} />
-			<button class="btn sm" onclick={preview}>Vorschau</button>
-			<a class="btn sm" href={resolve('/(app)/surveys/[id]/results', { id: editor.id })}>
-				Antworten ({data.responses})
-			</a>
+			<a class="btn sm" href={resolve('/s/[id]?preview=1', { id: editor.id })}>Vorschau</a>
 			<button
 				class="btn sm"
 				onclick={async () => {
@@ -121,6 +120,18 @@
 				Sie dann erneut.
 			</p>
 			<button class="btn primary" onclick={() => editor.retry()}>Erneut speichern</button>
+		</div>
+	{/if}
+	{#if data.responses > 0}
+		<div class="card notice" role="note">
+			<p>
+				<strong>
+					Für diese Umfrage gibt es bereits {data.responses}
+					{data.responses === 1 ? 'Antwort' : 'Antworten'}.
+				</strong>
+				Wenn Sie Fragen oder Optionen löschen oder ändern, passen bestehende Antworten nicht mehr dazu:
+				Sie erscheinen in der Auswertung als «(entfernte Option)» oder fehlen ganz.
+			</p>
 		</div>
 	{/if}
 	<div class="card editor-head">

@@ -2,6 +2,7 @@ import { error, fail, redirect } from '@sveltejs/kit';
 import { APIError } from 'better-auth/api';
 import { auth, registrationOpen } from '#lib/server/auth.ts';
 import { field, rawField } from '#lib/server/forms.ts';
+import { allow } from '#lib/server/rate-limit.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async () => {
@@ -9,12 +10,19 @@ export const load: PageServerLoad = async () => {
 };
 
 export const actions: Actions = {
-	default: async ({ request }) => {
+	default: async ({ request, locals }) => {
 		if (!(await registrationOpen())) error(403, 'Es besteht bereits ein Konto.');
 		const form = await request.formData();
 		const name = field(form, 'name').slice(0, 100);
 		const email = field(form, 'email').toLowerCase();
 		const password = rawField(form, 'password');
+		// auth.api.* calls bypass Better Auth's own rate limiter (it only runs for /api/auth/*).
+		if (!allow('register:' + locals.clientIp, 5, 60 * 60_000))
+			return fail(429, {
+				name,
+				email,
+				message: 'Zu viele Versuche. Bitte später erneut versuchen.'
+			});
 		if (!name) return fail(400, { name, email, message: 'Bitte einen Namen angeben.' });
 		if (password.length < 8)
 			return fail(400, {

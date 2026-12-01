@@ -28,21 +28,21 @@ function setup() {
 			.run();
 		db.insert(schema.response).values({ surveyId: id, answers: {}, createdAt }).run();
 	};
-	addSurvey('alt', 31);
-	addSurvey('grenze', 29.9);
-	addSurvey('neu', 1);
+	addSurvey('old', 31);
+	addSurvey('borderline', 29.9);
+	addSurvey('recent', 1);
 	db.insert(schema.session)
 		.values([
 			{
 				id: 's1',
-				token: 'abgelaufen',
+				token: 'expired',
 				userId: 'u1',
 				expiresAt: new Date(now - DAY),
 				updatedAt: new Date(now)
 			},
 			{
 				id: 's2',
-				token: 'gueltig',
+				token: 'valid',
 				userId: 'u1',
 				expiresAt: new Date(now + DAY),
 				updatedAt: new Date(now)
@@ -62,18 +62,18 @@ describe('Automatic deletion', () => {
 			.from(schema.survey)
 			.all()
 			.map((s) => s.id);
-		expect(left.sort()).toEqual(['grenze', 'neu']);
+		expect(left.sort()).toEqual(['borderline', 'recent']);
 		const responses = client.prepare('select survey_id from response').all() as {
 			survey_id: string;
 		}[];
-		expect(responses.map((x) => x.survey_id).sort()).toEqual(['grenze', 'neu']);
+		expect(responses.map((x) => x.survey_id).sort()).toEqual(['borderline', 'recent']);
 	});
 
 	it('deletes expired sessions, valid ones stay', () => {
 		const { db } = setup();
 		expect(purgeExpired(db, 30, now).sessions).toBe(1);
 		expect(db.select({ t: schema.session.token }).from(schema.session).all()).toEqual([
-			{ t: 'gueltig' }
+			{ t: 'valid' }
 		]);
 	});
 
