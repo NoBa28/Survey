@@ -992,10 +992,6 @@ table.data td.n {
 }
 
 @media (max-width: 640px) {
-	.topbar {
-		flex-wrap: wrap;
-		padding: 0.5rem 0.8rem;
-	}
 	.container {
 		padding: 1rem 0.7rem 3rem;
 	}
@@ -1030,9 +1026,120 @@ table.data td.n {
 .survey-card .actions .btn.sm {
 	padding: 0.3rem 0.55rem;
 }
-@media (max-width: 900px) {
+@media (max-width: 900px) and (min-width: 641px) {
 	.topbar .row {
 		flex-wrap: wrap;
+	}
+}
+
+/* Top bar menu: on wide screens the menu wrapper is invisible to layout and its entries sit
+   inline in the bar. On small screens the bar keeps a single row (logo, title, status, menu
+   button); the actions collapse into a drop-down panel and the survey tabs become a full-width
+   segmented control below. */
+.menu-toggle {
+	display: none;
+}
+.topbar-menu {
+	display: contents;
+}
+@media (max-width: 640px) {
+	.topbar {
+		flex-wrap: wrap;
+		gap: 0.5rem;
+		padding: 0.5rem 0.7rem;
+	}
+	.topbar.has-context .brand-text {
+		display: none;
+	}
+	.topbar .ellipsis {
+		flex: 1 1 0;
+		min-width: 0;
+		max-width: none;
+	}
+	.topbar.has-context .spacer {
+		display: none;
+	}
+	.topbar-status {
+		gap: 0.4rem;
+	}
+	.topbar .save-state {
+		min-width: 0;
+		font-size: 0.75rem;
+	}
+	.topbar .badge {
+		font-size: 0.72rem;
+	}
+	.menu-toggle {
+		display: inline-flex;
+		width: 2.5rem;
+		height: 2.5rem;
+		padding: 0;
+		flex-shrink: 0;
+	}
+	.menu-toggle svg {
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 2;
+		stroke-linecap: round;
+	}
+	.topbar-menu {
+		display: none;
+		position: absolute;
+		top: calc(100% + 0.3rem);
+		right: 0.7rem;
+		min-width: 14rem;
+		max-width: calc(100vw - 1.4rem);
+		flex-direction: column;
+		gap: 0.3rem;
+		padding: 0.4rem;
+		background: var(--surface);
+		border: 1px solid var(--border);
+		border-radius: var(--radius);
+		box-shadow: 0 8px 24px rgba(16, 20, 30, 0.18);
+	}
+	.topbar-menu.open {
+		display: flex;
+	}
+	.topbar-menu .row {
+		flex-direction: column;
+		align-items: stretch;
+		gap: 0.3rem;
+	}
+	.topbar-menu form {
+		border-top: 1px solid var(--border);
+		padding-top: 0.3rem;
+	}
+	.topbar-menu .btn {
+		width: 100%;
+		min-height: 2.75rem;
+		justify-content: flex-start;
+		font-size: 0.95rem;
+	}
+	.topbar-menu .btn:not(.primary) {
+		border-color: transparent;
+		background: transparent;
+	}
+	.topbar-menu .btn:not(.primary):hover {
+		background: var(--surface-2);
+	}
+	.topbar .tabs {
+		order: 10;
+		flex-basis: 100%;
+		padding: 0.2rem;
+		background: var(--surface-2);
+		border-radius: 10px;
+	}
+	.topbar .tab {
+		flex: 1;
+		text-align: center;
+		min-height: 2.5rem;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+	}
+	.topbar .tab.active {
+		background: var(--surface);
+		box-shadow: var(--shadow);
 	}
 }
 

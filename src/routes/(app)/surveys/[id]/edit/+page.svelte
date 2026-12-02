@@ -78,8 +78,8 @@
 <Topbar>
 	<span class="strong ellipsis">{editor.data.title || 'Umfrage'}</span>
 	<SurveyNav id={editor.id} active="edit" responses={data.responses} />
-	{#snippet actions()}
-		<div class="row">
+	{#snippet status()}
+		<div class="row topbar-status">
 			<span
 				class="save-state"
 				class:error-text={editor.saveState === 'error'}
@@ -89,6 +89,10 @@
 				{saveLabels[editor.saveState]}
 			</span>
 			<StatusBadge status={editor.status} />
+		</div>
+	{/snippet}
+	{#snippet actions()}
+		<div class="row">
 			<a class="btn sm" href={resolve('/s/[id]?preview=1', { id: editor.id })}>Vorschau</a>
 			<button
 				class="btn sm"
