@@ -494,6 +494,11 @@ label {
 	min-width: 120px;
 	margin-top: 0 !important;
 }
+/* lists of editable items (matrix rows and columns): next to each other only if both fit */
+.inline-fields.lists > .field {
+	flex: 1 1 16rem;
+	min-width: 0;
+}
 .add-bar {
 	margin-top: 1rem;
 	display: flex;
@@ -678,11 +683,6 @@ table.data td.n {
 }
 .table-wrap {
 	overflow-x: auto;
-}
-.resp-nav {
-	display: flex;
-	align-items: center;
-	gap: 0.5rem;
 }
 .answer-block {
 	padding: 0.7rem 0;
@@ -931,6 +931,49 @@ table.data td.n {
 	height: 1.1rem;
 	cursor: pointer;
 }
+.matrix label {
+	display: flex;
+	justify-content: center;
+}
+.matrix-col {
+	display: none;
+}
+/* small screens: no sideways scrolling – every row becomes a block with labelled choices */
+@media (max-width: 640px) {
+	.matrix thead {
+		display: none;
+	}
+	.matrix,
+	.matrix tbody,
+	.matrix tr,
+	.matrix th,
+	.matrix td {
+		display: block;
+	}
+	.matrix tr {
+		padding: 0.6rem 0;
+		border-bottom: 1px solid var(--border);
+	}
+	.matrix tbody th,
+	.matrix td {
+		border-bottom: 0;
+		padding: 0;
+	}
+	.matrix tbody th {
+		margin-bottom: 0.2rem;
+	}
+	.matrix label {
+		justify-content: flex-start;
+		align-items: center;
+		gap: 0.6rem;
+		min-height: 2.5rem;
+		padding: 0 0.2rem;
+		text-align: left;
+	}
+	.matrix-col {
+		display: inline;
+	}
+}
 .progress {
 	height: 6px;
 	background: var(--border);
@@ -985,6 +1028,7 @@ table.data td.n {
 	gap: 0.5rem;
 	flex-wrap: wrap;
 }
+/* ---------- Results: view tabs, name picker, navigation between responses ---------- */
 .results-bar {
 	margin-bottom: 1rem;
 }
@@ -993,15 +1037,78 @@ table.data td.n {
 	align-items: center;
 	gap: 0.5rem;
 }
+.name-pick > span {
+	white-space: nowrap;
+}
 .name-pick select,
 .resp-pick {
 	width: auto;
+	min-width: 0;
 	max-width: 16rem;
 	padding: 0.3rem 0.5rem;
 }
+/* wide: ‹ Antwort 1 von 3 › [picker] … #id · date [Löschen] */
+.resp-nav {
+	display: grid;
+	grid-template-columns: auto minmax(8rem, 16rem) 1fr auto;
+	grid-template-areas: 'step pick meta delete';
+	align-items: center;
+	gap: 0.5rem;
+}
+.resp-step {
+	grid-area: step;
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+}
 .resp-pick {
-	min-width: 0;
-	flex: 0 1 auto;
+	grid-area: pick;
+	width: 100%;
+	max-width: none;
+}
+.resp-meta {
+	grid-area: meta;
+	text-align: right;
+}
+.resp-delete {
+	grid-area: delete;
+}
+@media (max-width: 640px) {
+	/* tabs fill the width like the survey tabs in the top bar */
+	.results-bar .tabs {
+		flex: 1 1 100%;
+	}
+	.results-bar .tab {
+		flex: 1 1 auto;
+		text-align: center;
+		padding: 0.45rem 0.4rem;
+		font-size: 0.9rem;
+		hyphens: manual;
+	}
+	.results-bar .spacer {
+		display: none;
+	}
+	.name-pick {
+		flex: 1 1 100%;
+		min-width: 0; /* else the select is as wide as its longest option */
+	}
+	.name-pick select {
+		flex: 1;
+		max-width: none;
+	}
+	/* small: ‹ Antwort 1 von 3 ›   [Löschen]
+	          [picker over the full width]
+	          #id · date */
+	.resp-nav {
+		grid-template-columns: 1fr auto;
+		grid-template-areas:
+			'step delete'
+			'pick pick'
+			'meta meta';
+	}
+	.resp-meta {
+		text-align: left;
+	}
 }
 /* text answers in the summary: who wrote it, then the answer */
 .text-answers .who {
@@ -1042,17 +1149,18 @@ table.data td.n {
 	z-index: 1;
 	background: var(--surface);
 	box-shadow: inset -1px 0 0 var(--border);
-	max-width: 14rem;
-	overflow-wrap: anywhere;
+	min-width: 7rem;
+	max-width: min(14rem, 40vw);
+	overflow-wrap: break-word; /* between words; inside a word only if it does not fit at all */
 }
 .responses-table tbody tr:last-child > * {
 	border-bottom: 0;
 }
 .responses-table .cell {
-	min-width: 7rem;
+	min-width: 8rem;
 	max-width: 22rem;
 	white-space: pre-wrap;
-	overflow-wrap: anywhere;
+	overflow-wrap: break-word;
 	display: -webkit-box;
 	-webkit-box-orient: vertical;
 	-webkit-line-clamp: 4;
@@ -1095,6 +1203,9 @@ table.data td.n {
 .topbar .row {
 	flex-wrap: nowrap;
 }
+.topbar .tab {
+	white-space: nowrap; /* «Antworten (3)» stays on one line; the survey title shortens instead */
+}
 
 .survey-card .actions {
 	flex-wrap: nowrap;
@@ -1103,23 +1214,19 @@ table.data td.n {
 .survey-card .actions .btn.sm {
 	padding: 0.3rem 0.55rem;
 }
-@media (max-width: 900px) and (min-width: 641px) {
-	.topbar .row {
-		flex-wrap: wrap;
-	}
-}
 
 /* Top bar menu: on wide screens the menu wrapper is invisible to layout and its entries sit
-   inline in the bar. On small screens the bar keeps a single row (logo, title, status, menu
-   button); the actions collapse into a drop-down panel and the survey tabs become a full-width
-   segmented control below. */
+   inline in the bar. Up to 900px (phones and tablets, where title, tabs, status and actions do
+   not fit in one row) the bar keeps a single row (logo, title, status, menu button); the actions
+   collapse into a drop-down panel and the survey tabs become a full-width segmented control
+   below. */
 .menu-toggle {
 	display: none;
 }
 .topbar-menu {
 	display: contents;
 }
-@media (max-width: 640px) {
+@media (max-width: 900px) {
 	.topbar {
 		flex-wrap: wrap;
 		gap: 0.5rem;
@@ -1373,9 +1480,6 @@ table.data th.row-head {
 	color: var(--text);
 }
 
-.resp-nav form {
-	display: contents;
-}
 .strong-text {
 	color: var(--text);
 }

@@ -83,7 +83,7 @@
 				</div>
 			{/if}
 		{:else if q.type === 'matrix'}
-			<div class="inline-fields">
+			<div class="inline-fields lists">
 				<div class="field">
 					<div class="field-label">Zeilen</div>
 					<ItemListEditor items={q.rows} addLabel="Zeile" marker={(k) => `${k + 1}.`} />

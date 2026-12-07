@@ -198,13 +198,17 @@
 						<th scope="row">{r.label}</th>
 						{#each q.columns as c (c.id)}
 							<td>
-								<input
-									type="radio"
-									name="{name}-{r.id}"
-									aria-label="{r.label}: {c.label}"
-									checked={grid[r.id] === c.id}
-									onchange={() => set({ ...grid, [r.id]: c.id })}
-								/>
+								<!-- the column name is visible only on small screens, where rows are stacked -->
+								<label>
+									<input
+										type="radio"
+										name="{name}-{r.id}"
+										aria-label="{r.label}: {c.label}"
+										checked={grid[r.id] === c.id}
+										onchange={() => set({ ...grid, [r.id]: c.id })}
+									/>
+									<span class="matrix-col" aria-hidden="true">{c.label}</span>
+								</label>
 							</td>
 						{/each}
 					</tr>

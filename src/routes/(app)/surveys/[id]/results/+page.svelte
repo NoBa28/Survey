@@ -24,10 +24,14 @@
 	let { data }: PageProps = $props();
 
 	// The view lives in the URL (?tab=…&by=…&r=…), so reloading, the back button and links keep it.
-	const TABS = ['summary', 'table', 'individual'] as const;
-	type Tab = (typeof TABS)[number];
+	// \u00AD is a soft hyphen: long labels may break there on very narrow screens
+	const VIEWS = [
+		['summary', 'Zusammen\u00ADfassung'],
+		['table', 'Tabelle'],
+		['individual', 'Einzel\u00ADantworten']
+	] as const;
 	const params = $derived(page.url.searchParams);
-	const tab: Tab = $derived(TABS.find((t) => t === params.get('tab')) ?? 'summary');
+	const tab = $derived(VIEWS.find(([t]) => t === params.get('tab'))?.[0] ?? 'summary');
 	const questions = $derived(data.survey.questions.filter((q): q is InputQuestion => isInput(q)));
 	const responses = $derived(data.responses);
 	let shareOpen = $state(false);
@@ -133,7 +137,7 @@
 		<div class="row results-bar">
 			<nav class="tabs" aria-label="Ansicht">
 				<!-- eslint-disable svelte/no-navigation-without-resolve -- link() returns resolve(…) -->
-				{#each [['summary', 'Zusammenfassung'], ['table', 'Tabelle'], ['individual', 'Einzelantworten']] as [t, text] (t)}
+				{#each VIEWS as [t, text] (t)}
 					<a
 						class="tab"
 						class:active={tab === t}
@@ -231,23 +235,25 @@
 	{:else if current}
 		<div class="card">
 			<div class="resp-nav">
-				<button
-					class="btn icon"
-					aria-label="Vorherige Antwort"
-					disabled={index === 0}
-					onclick={() => show(index - 1)}
-				>
-					‹
-				</button>
-				<span class="nowrap">Antwort {index + 1} von {responses.length}</span>
-				<button
-					class="btn icon"
-					aria-label="Nächste Antwort"
-					disabled={index === responses.length - 1}
-					onclick={() => show(index + 1)}
-				>
-					›
-				</button>
+				<div class="resp-step">
+					<button
+						class="btn icon"
+						aria-label="Vorherige Antwort"
+						disabled={index === 0}
+						onclick={() => show(index - 1)}
+					>
+						‹
+					</button>
+					<span class="nowrap">Antwort {index + 1} von {responses.length}</span>
+					<button
+						class="btn icon"
+						aria-label="Nächste Antwort"
+						disabled={index === responses.length - 1}
+						onclick={() => show(index + 1)}
+					>
+						›
+					</button>
+				</div>
 				<select
 					class="resp-pick"
 					aria-label="Antwort wählen"
@@ -258,9 +264,12 @@
 						<option value={i}>{pickerLabel(i)}</option>
 					{/each}
 				</select>
-				<span class="spacer"></span>
-				<span class="small muted">#{current.id} · {fmtDate(current.createdAt)}</span>
+				<span class="resp-meta small muted">
+					<span class="nowrap">#{current.id} ·</span>
+					<span class="nowrap">{fmtDate(current.createdAt)}</span>
+				</span>
 				<form
+					class="resp-delete"
 					method="post"
 					action="?/deleteOne"
 					use:enhance={async ({ cancel }) => {
