@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { InputQuestion } from './logic';
 import type { StoredResponse, SurveyData } from './schema';
-import { buildCsv, formatAnswer, median, questionStats } from './stats';
+import {
+	buildCsv,
+	formatAnswer,
+	guessNameQuestion,
+	median,
+	questionStats,
+	respondentLabel,
+	respondentName
+} from './stats';
 
 const resp = (
 	answers: StoredResponse['answers'],
@@ -38,7 +46,7 @@ describe('questionStats', () => {
 				{ label: 'B', n: 1 },
 				{ label: 'Sonstiges', n: 1 }
 			],
-			others: ['X']
+			others: [{ r: 1, text: 'X' }]
 		});
 	});
 
@@ -68,6 +76,53 @@ describe('questionStats', () => {
 		};
 		const s = questionStats(q, [resp({ q: ['b', 'a'] }), resp({ q: ['b', 'a'] })]);
 		expect(s.kind === 'ranking' && s.rows.map((r) => r.label)).toEqual(['B', 'A']);
+	});
+
+	it('keeps the response of every text answer, skipping empty ones', () => {
+		const q: InputQuestion = { id: 'q', type: 'paragraph', title: 'Feedback' };
+		const s = questionStats(q, [resp({ q: 'gut' }), resp({}), resp({ q: '' }), resp({ q: 'ok' })]);
+		expect(s).toMatchObject({
+			kind: 'text',
+			n: 2,
+			values: [
+				{ r: 0, text: 'gut' },
+				{ r: 3, text: 'ok' }
+			]
+		});
+	});
+
+	it('keeps the response of every number answer', () => {
+		const q: InputQuestion = { id: 'q', type: 'number', title: 'Alter' };
+		const s = questionStats(q, [resp({ q: 40 }), resp({}), resp({ q: 7 })]);
+		expect(s).toMatchObject({
+			kind: 'number',
+			min: 7,
+			max: 40,
+			values: [
+				{ r: 0, text: '40' },
+				{ r: 2, text: '7' }
+			]
+		});
+	});
+});
+
+describe('respondents', () => {
+	const name: InputQuestion = { id: 'n', type: 'text', title: 'Ihr Vorname' };
+	const mail: InputQuestion = { id: 'e', type: 'email', title: 'E-Mail' };
+	const other: InputQuestion = { id: 'x', type: 'text', title: 'Wohnort' };
+
+	it('guesses the name question, otherwise the email question', () => {
+		expect(guessNameQuestion([other, mail, name])).toBe(name);
+		expect(guessNameQuestion([other, mail])).toBe(mail);
+		expect(guessNameQuestion([other])).toBeUndefined();
+	});
+
+	it('labels a response by its answer, falling back to its number', () => {
+		expect(respondentLabel(name, resp({ n: '  Anna\n Muster ' }), 0)).toBe('Anna Muster');
+		expect(respondentLabel(name, resp({ n: '' }, 47), 1)).toBe('Antwort 2 · #47');
+		expect(respondentLabel(name, resp({}, 48), 2)).toBe('Antwort 3 · #48');
+		expect(respondentLabel(undefined, resp({ n: 'Anna' }, 49), 3)).toBe('Antwort 4 · #49');
+		expect(respondentName(name, resp({ n: ' ' }))).toBeNull();
 	});
 });
 
@@ -125,7 +180,14 @@ describe('CSV export', () => {
 		expect(csv.slice(1).split('\r\n')[1].endsWith(';2024-03-05')).toBe(true);
 		expect(formatAnswer(q, { d: '2024-03-05' })).toBe('05.03.2024');
 		const s = questionStats(q, [resp({ d: '2024-03-05' }), resp({ d: '2023-12-24' })]);
-		expect(s).toMatchObject({ kind: 'text', n: 2, values: ['24.12.2023', '05.03.2024'] });
+		expect(s).toMatchObject({
+			kind: 'text',
+			n: 2,
+			values: [
+				{ r: 1, text: '24.12.2023' },
+				{ r: 0, text: '05.03.2024' }
+			]
+		});
 	});
 
 	it('still defuses text that starts with a minus', () => {

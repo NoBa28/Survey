@@ -2,13 +2,19 @@
 import { OTHER, formatIsoDate, isInput, otherKey, scaleRange, type InputQuestion } from './logic';
 import type { Answers, AnswerValue, StoredResponse, SurveyData } from './schema';
 
+/** A free-text answer and the position (index into `responses`) of the response it belongs to. */
+export interface TextEntry {
+	r: number;
+	text: string;
+}
+
 export interface BarItem {
 	label: string;
 	n: number;
 }
 
 export type QuestionStats =
-	| { kind: 'options'; n: number; bars: BarItem[]; others: string[]; multi: boolean }
+	| { kind: 'options'; n: number; bars: BarItem[]; others: TextEntry[]; multi: boolean }
 	| { kind: 'numeric-scale'; n: number; avg: number; bars: BarItem[]; nps?: Nps; maxValue: number }
 	| { kind: 'ranking'; n: number; rows: { label: string; avg: number }[] }
 	| {
@@ -24,9 +30,9 @@ export type QuestionStats =
 			median: number;
 			min: number;
 			max: number;
-			values: number[];
+			values: TextEntry[];
 	  }
-	| { kind: 'text'; n: number; values: string[] };
+	| { kind: 'text'; n: number; values: TextEntry[] };
 
 /** Net Promoter Score – only for scales from 0 to 10. */
 export interface Nps {
@@ -35,6 +41,8 @@ export interface Nps {
 	passives: number;
 	detractors: number;
 }
+
+const str = (v: AnswerValue) => (typeof v === 'object' ? JSON.stringify(v) : String(v));
 
 const answered = (v: AnswerValue | undefined): v is AnswerValue =>
 	v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && v.length === 0);
@@ -48,8 +56,11 @@ export function median(sorted: number[]): number {
 }
 
 export function questionStats(q: InputQuestion, responses: StoredResponse[]): QuestionStats {
-	const answers = responses.map((r) => r.answers);
-	const vals = answers.map((a) => a[q.id]).filter(answered);
+	// keep the response index of every answer, so the analysis can say who wrote what
+	const entries = responses
+		.map((resp, r) => ({ r, v: resp.answers[q.id] }))
+		.filter((e): e is { r: number; v: AnswerValue } => answered(e.v));
+	const vals = entries.map((e) => e.v);
 	const n = vals.length;
 
 	switch (q.type) {
@@ -66,9 +77,10 @@ export function questionStats(q: InputQuestion, responses: StoredResponse[]): Qu
 			}
 			const bars = q.options.map((o) => ({ label: o.label, n: counts.get(o.id) ?? 0 }));
 			if (q.allowOther || other) bars.push({ label: 'Sonstiges', n: other });
-			const others = answers
-				.map((a) => a[otherKey(q.id)])
-				.filter((x): x is string => typeof x === 'string' && !!x);
+			const others = responses.flatMap((resp, r) => {
+				const text = resp.answers[otherKey(q.id)];
+				return typeof text === 'string' && text ? [{ r, text }] : [];
+			});
 			return { kind: 'options', n, bars, others, multi: q.type === 'checkbox' };
 		}
 		case 'rating':
@@ -129,7 +141,7 @@ export function questionStats(q: InputQuestion, responses: StoredResponse[]): Qu
 				median: median(nums),
 				min: nums[0],
 				max: nums[nums.length - 1],
-				values: vals as number[]
+				values: entries.map(({ r, v }) => ({ r, text: str(v) }))
 			};
 		}
 		case 'date':
@@ -137,10 +149,13 @@ export function questionStats(q: InputQuestion, responses: StoredResponse[]): Qu
 			return {
 				kind: 'text',
 				n,
-				values: (vals as string[]).slice().sort().map(formatIsoDate)
+				values: entries
+					.map(({ r, v }) => ({ r, iso: str(v) }))
+					.sort((a, b) => (a.iso < b.iso ? -1 : a.iso > b.iso ? 1 : a.r - b.r))
+					.map(({ r, iso }) => ({ r, text: formatIsoDate(iso) }))
 			};
 		default:
-			return { kind: 'text', n, values: vals.map(String) };
+			return { kind: 'text', n, values: entries.map(({ r, v }) => ({ r, text: str(v) })) };
 	}
 }
 
@@ -175,6 +190,41 @@ export function formatAnswer(q: InputQuestion, a: Answers, rowId?: string): stri
 		default:
 			return typeof v === 'string' || typeof v === 'number' ? String(v) : JSON.stringify(v);
 	}
+}
+
+// ---------- Respondents ----------
+// Answers are anonymous: a response has no name of its own. The owner picks a question whose
+// answer names the person (e.g. «Name»), and the results are labelled with that answer.
+
+/** Questions whose answer is short enough to name a respondent. */
+export const nameCandidates = (questions: InputQuestion[]) =>
+	questions.filter((q) => ['text', 'email', 'choice', 'dropdown', 'number'].includes(q.type));
+
+/** Default: the first short-answer question about a name, otherwise the first email question. */
+export const guessNameQuestion = (questions: InputQuestion[]): InputQuestion | undefined =>
+	questions.find((q) => q.type === 'text' && /name/i.test(q.title)) ??
+	questions.find((q) => q.type === 'email');
+
+/** The person's answer to the name question on one line, or null if there is none. */
+export function respondentName(
+	nameQuestion: InputQuestion | undefined,
+	response: StoredResponse
+): string | null {
+	const name = nameQuestion && formatAnswer(nameQuestion, response.answers);
+	return name?.replace(/\s+/g, ' ').trim() || null;
+}
+
+/**
+ * Label of the response at `index` (chronological), e.g. «Anna Muster». Without a name:
+ * «Antwort 3 · #47» – the position changes when earlier responses are deleted, the #ID does not
+ * and is the «ID» column of the CSV export.
+ */
+export function respondentLabel(
+	nameQuestion: InputQuestion | undefined,
+	response: StoredResponse,
+	index: number
+): string {
+	return respondentName(nameQuestion, response) ?? `Antwort ${index + 1} · #${response.id}`;
 }
 
 // ---------- CSV ----------

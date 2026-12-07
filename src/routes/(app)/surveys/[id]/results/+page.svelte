@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import Topbar from '#lib/components/Topbar.svelte';
@@ -8,7 +9,13 @@
 	import StatsCard from '#lib/results/StatsCard.svelte';
 	import Tooltip from '#lib/results/Tooltip.svelte';
 	import { isInput, type InputQuestion } from '#lib/survey/logic.ts';
-	import { formatAnswer } from '#lib/survey/stats.ts';
+	import {
+		formatAnswer,
+		guessNameQuestion,
+		nameCandidates,
+		respondentLabel,
+		respondentName
+	} from '#lib/survey/stats.ts';
 	import { confirm } from '#lib/ui/confirm.svelte.ts';
 	import { toast } from '#lib/ui/toast.svelte.ts';
 	import { fmtDate, fmtDay } from '#lib/ui/theme.ts';
@@ -16,21 +23,63 @@
 
 	let { data }: PageProps = $props();
 
-	const tab = $derived(
-		page.url.searchParams.get('tab') === 'individual' ? 'individual' : 'summary'
-	);
+	// The view lives in the URL (?tab=…&by=…&r=…), so reloading, the back button and links keep it.
+	const TABS = ['summary', 'table', 'individual'] as const;
+	type Tab = (typeof TABS)[number];
+	const params = $derived(page.url.searchParams);
+	const tab: Tab = $derived(TABS.find((t) => t === params.get('tab')) ?? 'summary');
 	const questions = $derived(data.survey.questions.filter((q): q is InputQuestion => isInput(q)));
 	const responses = $derived(data.responses);
 	let shareOpen = $state(false);
-	let idx = $state(Number.MAX_SAFE_INTEGER);
-	const index = $derived(Math.min(idx, responses.length - 1));
+
+	// Which question names the person (?by=<question id>; empty = only numbers, as ids never are)
+	const candidates = $derived(nameCandidates(questions));
+	const nameQ = $derived(
+		params.get('by') === ''
+			? undefined
+			: (candidates.find((q) => q.id === params.get('by')) ?? guessNameQuestion(questions))
+	);
+	const labels = $derived(responses.map((r, i) => respondentLabel(nameQ, r, i)));
+	// in the picker the position comes first anyway: «3. Anna», or «Antwort 3 · #47» without a name
+	const pickerLabel = (i: number) => {
+		const name = respondentName(nameQ, responses[i]);
+		return name ? `${i + 1}. ${name}` : labels[i];
+	};
+	/** «★★★★☆ (4)» – built in one piece, as the answer box keeps every space and line break. */
+	const stars = (v: string, max = 5) => {
+		const n = Number(v);
+		return `${'★'.repeat(n)}${'☆'.repeat(Math.max(0, max - n))} (${v})`;
+	};
+
+	// Individual view: the response with ?r=<id>, otherwise the newest one
+	const index = $derived.by(() => {
+		const i = responses.findIndex((r) => String(r.id) === params.get('r'));
+		return i >= 0 ? i : responses.length - 1;
+	});
 	const current = $derived(responses[index]);
+
+	/** Link to this page with some query parameters changed (undefined removes one). */
+	function link(changes: Record<string, string | number | undefined>): string {
+		const merged = { ...Object.fromEntries(params), ...changes };
+		const query = Object.entries(merged)
+			.filter(([, v]) => v !== undefined)
+			.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`)
+			.join('&');
+		return resolve(`/(app)/surveys/[id]/results?${query}`, { id: data.id });
+	}
+	/** Changes the view in place: no new history entry, scroll position and focus stay. */
+	function replaceView(changes: Parameters<typeof link>[0]) {
+		// eslint-disable-next-line svelte/no-navigation-without-resolve -- link() returns resolve(…)
+		return goto(link(changes), { replace: true, reset: false });
+	}
+	const responseLink = (i: number) => link({ tab: 'individual', r: responses[i]?.id });
+	const show = (i: number) => replaceView({ tab: 'individual', r: responses[i]?.id });
 
 	function onKey(e: KeyboardEvent) {
 		if (tab !== 'individual' || (e.target as HTMLElement).matches('input, textarea, select'))
 			return;
-		if (e.key === 'ArrowLeft' && index > 0) idx = index - 1;
-		if (e.key === 'ArrowRight' && index < responses.length - 1) idx = index + 1;
+		if (e.key === 'ArrowLeft' && index > 0) void show(index - 1);
+		if (e.key === 'ArrowRight' && index < responses.length - 1) void show(index + 1);
 	}
 </script>
 
@@ -46,7 +95,7 @@
 	{/snippet}
 </Topbar>
 
-<main class="container narrow">
+<main class="container" class:narrow={tab !== 'table'}>
 	<div class="row page-head">
 		<h1>{responses.length} {responses.length === 1 ? 'Antwort' : 'Antworten'}</h1>
 		<span class="spacer"></span>
@@ -81,24 +130,37 @@
 	</div>
 
 	{#if responses.length}
-		<nav class="tabs subtabs" aria-label="Ansicht">
-			<a
-				class="tab"
-				class:active={tab === 'summary'}
-				aria-current={tab === 'summary' ? 'page' : undefined}
-				href={resolve('/(app)/surveys/[id]/results?tab=summary', { id: data.id })}
-			>
-				Zusammenfassung
-			</a>
-			<a
-				class="tab"
-				class:active={tab === 'individual'}
-				aria-current={tab === 'individual' ? 'page' : undefined}
-				href={resolve('/(app)/surveys/[id]/results?tab=individual', { id: data.id })}
-			>
-				Einzelantworten
-			</a>
-		</nav>
+		<div class="row results-bar">
+			<nav class="tabs" aria-label="Ansicht">
+				<!-- eslint-disable svelte/no-navigation-without-resolve -- link() returns resolve(…) -->
+				{#each [['summary', 'Zusammenfassung'], ['table', 'Tabelle'], ['individual', 'Einzelantworten']] as [t, text] (t)}
+					<a
+						class="tab"
+						class:active={tab === t}
+						aria-current={tab === t ? 'page' : undefined}
+						href={link({ tab: t })}
+					>
+						{text}
+					</a>
+				{/each}
+				<!-- eslint-enable svelte/no-navigation-without-resolve -->
+			</nav>
+			<span class="spacer"></span>
+			{#if candidates.length}
+				<label class="small name-pick">
+					<span class="muted">Personen benennen nach</span>
+					<select
+						value={nameQ?.id ?? ''}
+						onchange={(e) => replaceView({ by: e.currentTarget.value })}
+					>
+						<option value="">– Nummer –</option>
+						{#each candidates as q (q.id)}
+							<option value={q.id}>{q.title || '(ohne Titel)'}</option>
+						{/each}
+					</select>
+				</label>
+			{/if}
+		</div>
 	{/if}
 
 	{#if !responses.length}
@@ -119,8 +181,53 @@
 			{fmtDay(data.deleteAt)}
 		</p>
 		{#each questions as q (q.id)}
-			<StatsCard {q} {responses} />
+			<!-- the answers to the name question are the names themselves -->
+			<StatsCard
+				{q}
+				{responses}
+				label={q === nameQ ? undefined : (r: number) => labels[r]}
+				href={responseLink}
+			/>
 		{/each}
+	{:else if tab === 'table'}
+		{@const columns = questions.filter((q) => q !== nameQ)}
+		<p class="muted small">
+			Eine Zeile pro Person, chronologisch. Klick auf den Namen öffnet die Einzelantwort.
+		</p>
+		<div class="card flush">
+			<div class="table-wrap">
+				<table class="data responses-table">
+					<thead>
+						<tr>
+							<th class="sticky">{nameQ ? nameQ.title || '(ohne Titel)' : 'Antwort'}</th>
+							<th>Eingegangen</th>
+							{#each columns as q (q.id)}<th>{q.title || '(ohne Titel)'}</th>{/each}
+						</tr>
+					</thead>
+					<tbody>
+						{#each responses as r, i (r.id)}
+							<tr>
+								<th class="sticky row-head">
+									<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- responseLink() returns a resolved path -->
+									<a href={responseLink(i)}>{labels[i]}</a>
+								</th>
+								<td class="nowrap muted">{fmtDate(r.createdAt)}</td>
+								{#each columns as q (q.id)}
+									{@const v = formatAnswer(q, r.answers)}
+									<td>
+										{#if v === null}
+											<span class="muted">–</span>
+										{:else}
+											<div class="cell" title={v}>{v}</div>
+										{/if}
+									</td>
+								{/each}
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			</div>
+		</div>
 	{:else if current}
 		<div class="card">
 			<div class="resp-nav">
@@ -128,29 +235,42 @@
 					class="btn icon"
 					aria-label="Vorherige Antwort"
 					disabled={index === 0}
-					onclick={() => (idx = index - 1)}
+					onclick={() => show(index - 1)}
 				>
 					‹
 				</button>
-				<span>Antwort {index + 1} von {responses.length}</span>
+				<span class="nowrap">Antwort {index + 1} von {responses.length}</span>
 				<button
 					class="btn icon"
 					aria-label="Nächste Antwort"
 					disabled={index === responses.length - 1}
-					onclick={() => (idx = index + 1)}
+					onclick={() => show(index + 1)}
 				>
 					›
 				</button>
+				<select
+					class="resp-pick"
+					aria-label="Antwort wählen"
+					value={index}
+					onchange={(e) => show(Number(e.currentTarget.value))}
+				>
+					{#each responses as r, i (r.id)}
+						<option value={i}>{pickerLabel(i)}</option>
+					{/each}
+				</select>
 				<span class="spacer"></span>
-				<span class="small muted">{fmtDate(current.createdAt)}</span>
+				<span class="small muted">#{current.id} · {fmtDate(current.createdAt)}</span>
 				<form
 					method="post"
 					action="?/deleteOne"
 					use:enhance={async ({ cancel }) => {
 						if (!(await confirm('Diese Antwort löschen?', 'Löschen'))) return cancel();
-						return async ({ update }) => {
+						const next = responses[index + 1] ?? responses[index - 1];
+						return async ({ result, update }) => {
 							await update();
+							if (result.type !== 'success') return;
 							toast('Antwort gelöscht');
+							if (next) await replaceView({ r: next.id });
 						};
 					}}
 				>
@@ -165,10 +285,7 @@
 				<div class="answer-block">
 					<div class="qt">{q.title || '(ohne Titel)'}</div>
 					<div class="av" class:none={v === null}>
-						{#if v === null}Keine Antwort{:else if q.type === 'rating'}{'★'.repeat(
-								Number(v)
-							)}{'☆'.repeat(Math.max(0, (q.max ?? 5) - Number(v)))}
-							({v}){:else}{v}{/if}
+						{v === null ? 'Keine Antwort' : q.type === 'rating' ? stars(v, q.max) : v}
 					</div>
 				</div>
 			{/each}

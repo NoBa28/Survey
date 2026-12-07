@@ -1,18 +1,38 @@
 <script lang="ts">
 	import type { InputQuestion } from '#lib/survey/logic.ts';
-	import { questionStats, share } from '#lib/survey/stats.ts';
+	import { questionStats, share, type TextEntry } from '#lib/survey/stats.ts';
 	import type { StoredResponse } from '#lib/survey/schema.ts';
 	import { fmtNum, plural } from '#lib/ui/theme.ts';
 	import Bars from './Bars.svelte';
 	import { hover } from './tooltip.svelte.ts';
 
-	let { q, responses }: { q: InputQuestion; responses: StoredResponse[] } = $props();
+	let {
+		q,
+		responses,
+		label,
+		href
+	}: {
+		q: InputQuestion;
+		responses: StoredResponse[];
+		/** Name of the response at this index (none: answers are shown without a name). */
+		label?: (r: number) => string;
+		/** Link to the response at this index in the individual view. */
+		href: (r: number) => string;
+	} = $props();
 	const s = $derived(questionStats(q, responses));
 </script>
 
-{#snippet textList(values: (string | number)[])}
+{#snippet textList(values: TextEntry[])}
 	<div class="text-answers">
-		{#each values.toReversed() as v, i (i)}<div>{v}</div>{/each}
+		{#each values.toReversed() as v, i (i)}
+			<div>
+				{#if label}
+					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- href() returns a resolved path -->
+					<a class="who" href={href(v.r)}>{label(v.r)}</a>
+				{/if}
+				<span class="what">{v.text}</span>
+			</div>
+		{/each}
 	</div>
 {/snippet}
 

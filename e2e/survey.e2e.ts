@@ -47,6 +47,11 @@ test.describe.serial('Create, share, answer and analyse a survey', () => {
 		await p.getByLabel('Option 2').fill('Lake');
 		await p.getByText('Pflichtfrage').click();
 		await p.getByRole('button', { name: 'Fertig' }).click();
+		// Optional short answer that names the person
+		await p.getByRole('button', { name: '+ Frage hinzufügen' }).click();
+		await p.getByRole('button', { name: /Kurzantwort/ }).click();
+		await p.getByLabel('Fragetext').fill('Your name');
+		await p.getByRole('button', { name: 'Fertig' }).click();
 		// New page with a rating
 		await p.getByRole('button', { name: '+ Frage hinzufügen' }).click();
 		await p.getByRole('button', { name: /Neue Seite/ }).click();
@@ -100,6 +105,7 @@ test.describe.serial('Create, share, answer and analyse a survey', () => {
 		await p.getByRole('button', { name: 'Weiter' }).click();
 		await expect(p.getByText('Diese Frage ist erforderlich.')).toBeVisible();
 		await p.getByLabel('Lake').check();
+		await p.getByRole('textbox', { name: 'Your name' }).fill('Anna');
 		await p.getByRole('button', { name: 'Weiter' }).click();
 		await expect(p.getByText('Seite 2 von 2')).toBeVisible();
 		await p.getByLabel('4 von 5 Sternen').check({ force: true });
@@ -140,7 +146,49 @@ test.describe.serial('Create, share, answer and analyse a survey', () => {
 		await p.goto(`/surveys/${surveyId}/results`);
 		await expect(p.getByRole('heading', { name: '2 Antworten' })).toBeVisible();
 		await expect(p.locator('.bars').first()).toContainText('Lake');
+		// text answers say whose they are
+		const names = p.locator('.card', { hasText: 'Your name' }).locator('.text-answers');
+		await expect(names).toContainText('Anna');
+
+		// table: one row per person, named by the «name» question (second person left it empty)
+		await p.getByRole('link', { name: 'Tabelle' }).click();
+		const rows = p.locator('.responses-table tbody tr');
+		await expect(rows).toHaveCount(2);
+		await expect(rows.nth(0)).toContainText('Anna');
+		await expect(rows.nth(0)).toContainText('Lake');
+		await expect(rows.nth(1).locator('th')).toHaveText(/^Antwort 2 · #\d+$/);
+		await expect(rows.nth(1)).toContainText('Mountains');
+		await expect(p.locator('.cell').first()).toHaveText('Lake');
+
+		// numbers only, then back to names
+		await p.getByLabel('Personen benennen nach').selectOption('');
+		await expect(rows.nth(0).locator('th')).toHaveText(/^Antwort 1 · #\d+$/);
+		await p.getByLabel('Personen benennen nach').selectOption({ label: 'Your name' });
+		await expect(rows.nth(0).locator('th')).toHaveText('Anna');
+
+		// a name opens that person's answers
+		await rows.nth(0).getByRole('link', { name: 'Anna' }).click();
+		await expect(p.getByText('Antwort 1 von 2')).toBeVisible();
+		await expect(p.locator('.answer-block', { hasText: 'Which destination?' })).toContainText(
+			'Lake'
+		);
+		// stars and value on one line, without stray spaces (the box keeps whitespace)
+		const rating = p.locator('.answer-block', { hasText: 'How motivated' }).locator('.av');
+		expect(await rating.evaluate((el) => el.textContent)).toBe('★★★★☆ (4)');
+		await expect(p.getByLabel('Antwort wählen').locator('option')).toHaveText([
+			'1. Anna',
+			/^Antwort 2 · #\d+$/
+		]);
+		await p.getByLabel('Antwort wählen').selectOption({ index: 1 });
+		await expect(p.getByText('Antwort 2 von 2')).toBeVisible();
+		await p.getByRole('button', { name: 'Vorherige Antwort' }).click();
+		await expect(p.getByText('Antwort 1 von 2')).toBeVisible();
+		await p.reload(); // the selection is part of the URL
+		await expect(p.getByText('Antwort 1 von 2')).toBeVisible();
+
 		await p.getByRole('link', { name: 'Einzelantworten' }).click();
+		await expect(p.getByText('Antwort 1 von 2')).toBeVisible();
+		await p.goto(`/surveys/${surveyId}/results?tab=individual`);
 		await expect(p.getByText('Antwort 2 von 2')).toBeVisible();
 
 		const csv = await p.request.get(`/surveys/${surveyId}/export.csv`);
@@ -148,6 +196,7 @@ test.describe.serial('Create, share, answer and analyse a survey', () => {
 		const text = await csv.text();
 		expect(text).toContain('Which destination?');
 		expect(text).toContain('Lake');
+		expect(text).toContain('Anna');
 	});
 
 	test('A second account cannot be created', async ({ browser }) => {

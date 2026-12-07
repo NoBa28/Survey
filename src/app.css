@@ -631,8 +631,11 @@ label {
 	padding: 0.5rem 0.75rem;
 	border-bottom: 1px solid var(--border);
 	font-size: 0.92rem;
-	white-space: pre-wrap;
 	overflow-wrap: anywhere;
+}
+.text-answers .what {
+	display: block;
+	white-space: pre-wrap;
 }
 .text-answers div:last-child {
 	border-bottom: 0;
@@ -982,8 +985,82 @@ table.data td.n {
 	gap: 0.5rem;
 	flex-wrap: wrap;
 }
-.subtabs {
+.results-bar {
 	margin-bottom: 1rem;
+}
+.name-pick {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+}
+.name-pick select,
+.resp-pick {
+	width: auto;
+	max-width: 16rem;
+	padding: 0.3rem 0.5rem;
+}
+.resp-pick {
+	min-width: 0;
+	flex: 0 1 auto;
+}
+/* text answers in the summary: who wrote it, then the answer */
+.text-answers .who {
+	display: block;
+	font-size: 0.78rem;
+	font-weight: 600;
+	color: var(--muted);
+	text-decoration: none;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.text-answers .who:hover {
+	color: var(--accent-ink);
+	text-decoration: underline;
+}
+/* table view: one row per response, the name column stays visible when scrolling sideways */
+.card.flush {
+	padding: 0;
+	overflow: hidden;
+}
+.responses-table {
+	margin-top: 0;
+}
+.responses-table th,
+.responses-table td {
+	padding: 0.5rem 0.7rem;
+}
+.responses-table thead th {
+	white-space: nowrap;
+	max-width: 16rem;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.responses-table .sticky {
+	position: sticky;
+	left: 0;
+	z-index: 1;
+	background: var(--surface);
+	box-shadow: inset -1px 0 0 var(--border);
+	max-width: 14rem;
+	overflow-wrap: anywhere;
+}
+.responses-table tbody tr:last-child > * {
+	border-bottom: 0;
+}
+.responses-table .cell {
+	min-width: 7rem;
+	max-width: 22rem;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 4;
+	line-clamp: 4;
+	overflow: hidden;
+}
+.nowrap {
+	white-space: nowrap;
 }
 .score {
 	font-size: 2.4rem;
